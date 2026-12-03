@@ -1,0 +1,745 @@
+#!/usr/bin/env -S node --no-warnings
+// Verification helper for the healthzkit repository. See SKILL.md beside this file.
+// Everything it writes (logs, PIDs, state, artifacts) lives under /tmp/verify-healthzkit.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const WORK = "/tmp/verify-healthzkit";
+const STATE_FILE = `${WORK}/state.json`;
+const ARTIFACTS = `${WORK}/artifacts`;
+const BIN = `${ROOT}/node_modules/.bin`;
+const CDP = "http://127.0.0.1:9222";
+const PG = {
+  container: "verify-healthzkit-pg",
+  image: "postgres:17-alpine",
+  port: 55433,
+  url: "postgres://postgres:example@127.0.0.1:55433/postgres",
+};
+const SERVICES = {
+  node: { port: 3100, origin: "http://127.0.0.1:3100", cwd: "apps/example-node" },
+  hono: { port: 8787, origin: "http://127.0.0.1:8787", cwd: "apps/example-hono" },
+  docs: { port: 3333, origin: "http://127.0.0.1:3333", cwd: "apps/docs" },
+  lab: { port: 3200, origin: "http://127.0.0.1:3200", cwd: "." },
+};
+const DEFAULT_TARGETS = ["node", "hono"];
+
+fs.mkdirSync(ARTIFACTS, { recursive: true });
+
+// ---------- small utilities ----------
+const log = (...a) => console.log(...a);
+const step = (s) => console.log(`[verify-healthzkit] ${s}`);
+function die(msg, extra) {
+  console.error(`[verify-healthzkit] FAILED: ${msg}`);
+  if (extra) console.error(extra);
+  process.exit(1);
+}
+const loadState = () => {
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  } catch {
+    return { procs: {} };
+  }
+};
+const saveState = (s) => fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
+const sh = (cmd, args, opts = {}) =>
+  spawnSync(cmd, args, { encoding: "utf8", cwd: ROOT, ...opts });
+// Reparented children are never reaped in this sandbox, so a zombie counts as exited.
+const alive = (pid) => {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+  } catch {
+    return false;
+  }
+};
+const cleanLog = (file, lines = 25) => {
+  try {
+    return fs
+      .readFileSync(file, "utf8")
+      .replace(/\x1b\[[0-9;]*m/g, "")
+      .split("\n")
+      .filter((l) => !/UNDICI-EHPA|--trace-warnings|^\s*$/.test(l))
+      .slice(-lines)
+      .join("\n");
+  } catch {
+    return "(no log)";
+  }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One connection per request (agent: false) so probes never hold keep-alive sockets open,
+// which would otherwise delay the example's server.close() during drain.
+function request(url, { method = "GET", body, headers = {}, timeout = 5000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method, headers, agent: false, timeout }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
+    req.on("error", (e) => reject(Object.assign(new Error(e.message), { cause: e })));
+    if (body) req.write(body);
+    req.end();
+  });
+}
+async function statusOf(url, timeout = 3000) {
+  try {
+    return (await request(url, { timeout })).status;
+  } catch {
+    return 0;
+  }
+}
+async function waitFor(label, fn, timeoutMs, onFail) {
+  const start = Date.now();
+  let last;
+  while (Date.now() - start < timeoutMs) {
+    last = await fn();
+    if (last === true) return Date.now() - start;
+    await sleep(400);
+  }
+  die(`${label} not ready after ${Math.round(timeoutMs / 1000)}s (last: ${last})`, onFail?.());
+}
+
+function portHolder(port) {
+  const out = sh("ss", ["-ltnpH", `sport = :${port}`]).stdout.trim();
+  if (!out) return null;
+  const m = out.match(/pid=(\d+)/);
+  const pid = m ? Number(m[1]) : null;
+  const cmd = pid ? sh("ps", ["-o", "args=", "-p", String(pid)]).stdout.trim() : "unknown";
+  return { pid, cmd };
+}
+// Process groups this helper started; ports are owned when the holder descends from one.
+function ownsPid(state, pid) {
+  if (!pid) return false;
+  const groups = Object.values(state.procs).map((p) => p.pgid);
+  const pgid = Number(sh("ps", ["-o", "pgid=", "-p", String(pid)]).stdout.trim());
+  return groups.includes(pgid);
+}
+
+function sourceHash() {
+  // Tracked + untracked source that the examples and packages are built from.
+  const files = sh("git", [
+    "ls-files",
+    "-co",
+    "--exclude-standard",
+    "--",
+    ":(glob)packages/*/src/**",
+    ":(glob)packages/*/package.json",
+    "apps/example-node/src",
+    "apps/example-node/package.json",
+    "apps/example-hono/src",
+    "tools/shared",
+  ]).stdout.split("\n");
+  const h = createHash("sha1");
+  for (const f of files.filter(Boolean).sort()) {
+    h.update(f);
+    try {
+      h.update(fs.readFileSync(path.join(ROOT, f)));
+    } catch {}
+  }
+  return h.digest("hex").slice(0, 12);
+}
+const lockHash = () =>
+  createHash("sha1")
+    .update(fs.readFileSync(`${ROOT}/pnpm-lock.yaml`))
+    .digest("hex")
+    .slice(0, 12);
+
+// ---------- process management ----------
+function startProc(state, name, cmd, args, { cwd, env = {} }) {
+  const logFile = `${WORK}/${name}.log`;
+  const fd = fs.openSync(logFile, "w");
+  const child = spawn(cmd, args, {
+    cwd: path.join(ROOT, cwd),
+    env: { ...process.env, ...env },
+    detached: true,
+    stdio: ["ignore", fd, fd],
+  });
+  child.unref();
+  state.procs[name] = {
+    pid: child.pid,
+    pgid: child.pid,
+    cmd: [cmd, ...args].join(" "),
+    log: logFile,
+    startedAt: new Date().toISOString(),
+    source: state.builtSource,
+  };
+  saveState(state);
+  step(`started ${name} (pid ${child.pid}), log ${logFile}`);
+}
+async function stopProc(state, name, signal = "SIGTERM") {
+  const p = state.procs[name];
+  if (!p) return;
+  if (alive(p.pid)) {
+    try {
+      process.kill(-p.pgid, signal);
+    } catch {}
+    for (let i = 0; i < 75 && alive(p.pid); i++) await sleep(400);
+    if (alive(p.pid)) {
+      try {
+        process.kill(-p.pgid, "SIGKILL");
+      } catch {}
+    }
+  }
+  delete state.procs[name];
+  saveState(state);
+  step(`stopped ${name}`);
+}
+
+function ensureFreeOrOwned(state, name) {
+  const svc = SERVICES[name];
+  const holder = portHolder(svc.port);
+  if (!holder) return "free";
+  if (ownsPid(state, holder.pid)) return "owned";
+  die(
+    `port ${svc.port} (${name}) is held by a process this helper did not start; not touching it`,
+    `pid ${holder.pid}: ${holder.cmd}`,
+  );
+}
+
+// ---------- postgres ----------
+function docker(args, opts) {
+  return sh("docker", args, opts);
+}
+function pgState() {
+  const r = docker(["inspect", "-f", "{{.State.Running}} {{index .Config.Labels \"verify-healthzkit\"}}", PG.container]);
+  if (r.status !== 0) return "absent";
+  const [running, label] = r.stdout.trim().split(" ");
+  if (label !== "1") die(`container ${PG.container} exists but was not created by this helper`);
+  return running === "true" ? "running" : "stopped";
+}
+async function pgUp() {
+  const st = pgState();
+  if (st === "running") return;
+  if (st === "stopped") {
+    step("starting existing postgres container");
+    docker(["start", PG.container]);
+  } else {
+    const holder = portHolder(PG.port);
+    if (holder) die(`port ${PG.port} (postgres) is held by another process`, `pid ${holder.pid}: ${holder.cmd}`);
+    if (docker(["image", "inspect", PG.image]).status !== 0) {
+      step(`pulling ${PG.image} (first run only; can take a few minutes)`);
+      const pull = docker(["pull", "-q", PG.image], { stdio: "inherit", timeout: 900_000 });
+      if (pull.status !== 0) die(`docker pull ${PG.image} failed`, "Check `docker info` and /tmp/inspect-dockerd.log");
+    }
+    step("creating postgres container");
+    const r = docker([
+      "run", "-d", "--name", PG.container, "--label", "verify-healthzkit=1",
+      "-e", "POSTGRES_PASSWORD=example", "-p", `127.0.0.1:${PG.port}:5432`, PG.image,
+    ]);
+    if (r.status !== 0) die("docker run postgres failed", r.stderr);
+  }
+  await waitFor(
+    "postgres",
+    async () => {
+      const r = docker(["exec", PG.container, "psql", "-U", "postgres", "-h", "127.0.0.1", "-tAc", "select 1"]);
+      return r.stdout.trim() === "1" || r.stderr.trim().split("\n").pop();
+    },
+    60_000,
+    () => docker(["logs", "--tail", "20", PG.container]).stderr,
+  );
+}
+
+// ---------- build ----------
+function ensureInstall(state) {
+  const lh = lockHash();
+  if (state.lockHash === lh && fs.existsSync(`${BIN}/vp`)) return false;
+  step("installing dependencies (lockfile changed or first run)");
+  const r = sh(`${BIN}/vp`, ["install", "--frozen-lockfile"], { stdio: "inherit", timeout: 900_000 });
+  if (r.status !== 0) die("vp install --frozen-lockfile failed");
+  state.lockHash = lh;
+  saveState(state);
+  return true;
+}
+function ensureBuild(state, force = false) {
+  const hash = sourceHash();
+  const distOk = fs.existsSync(`${ROOT}/packages/healthzkit/dist/index.mjs`) && fs.existsSync(`${ROOT}/apps/example-node/dist/index.mjs`);
+  if (!force && distOk && state.builtSource === hash) return false;
+  step("building workspace (vp run -r build)");
+  const t = Date.now();
+  const r = sh(`${BIN}/vp`, ["run", "-r", "build"], { timeout: 900_000 });
+  if (r.status !== 0) die("vp run -r build failed", (r.stdout + r.stderr).split("\n").slice(-40).join("\n"));
+  step(`build done in ${Math.round((Date.now() - t) / 1000)}s`);
+  state.builtSource = hash;
+  saveState(state);
+  return true;
+}
+
+// ---------- services ----------
+async function upNode(state, rebuilt) {
+  const p = state.procs.node;
+  if (p && alive(p.pid) && !rebuilt && p.source === state.builtSource) return step("node: reusing");
+  if (p) await stopProc(state, "node");
+  ensureFreeOrOwned(state, "node");
+  startProc(state, "node", process.execPath, ["dist/index.mjs"], {
+    cwd: SERVICES.node.cwd,
+    env: { DATABASE_URL: PG.url, PORT: String(SERVICES.node.port) },
+  });
+}
+async function upHono(state, rebuilt) {
+  const p = state.procs.hono;
+  if (p && alive(p.pid) && !rebuilt && p.source === state.builtSource) return step("hono: reusing");
+  if (p) await stopProc(state, "hono");
+  ensureFreeOrOwned(state, "hono");
+  startProc(
+    state,
+    "hono",
+    `${ROOT}/apps/example-hono/node_modules/.bin/wrangler`,
+    ["dev", "--ip", "127.0.0.1", "--port", String(SERVICES.hono.port), "--persist-to", `${WORK}/wrangler-state`],
+    { cwd: SERVICES.hono.cwd, env: { WRANGLER_SEND_METRICS: "false", CI: "1" } },
+  );
+}
+async function upDocs(state) {
+  const p = state.procs.docs;
+  if (p && alive(p.pid)) return step("docs: reusing (Mintlify hot-reloads MDX)");
+  if (p) await stopProc(state, "docs");
+  ensureFreeOrOwned(state, "docs");
+  startProc(state, "docs", "npx", ["--yes", "mint@4.2.890", "dev", "--port", String(SERVICES.docs.port), "--no-open"], {
+    cwd: SERVICES.docs.cwd,
+  });
+}
+
+function parseTargets(args) {
+  const t = args.filter((a) => !a.startsWith("-"));
+  if (!t.length) return DEFAULT_TARGETS;
+  if (t.includes("all")) return ["node", "hono", "docs"];
+  for (const x of t) if (!["node", "hono", "docs"].includes(x)) die(`unknown target ${x} (node|hono|docs|all)`);
+  return t;
+}
+
+async function up(args) {
+  const targets = parseTargets(args);
+  const state = loadState();
+  ensureInstall(state);
+  let rebuilt = false;
+  if (targets.includes("node") || targets.includes("hono")) rebuilt = ensureBuild(state, args.includes("--rebuild"));
+  if (targets.includes("node")) {
+    await pgUp();
+    await upNode(state, rebuilt);
+  }
+  if (targets.includes("hono")) await upHono(state, rebuilt);
+  if (targets.includes("docs")) await upDocs(state);
+  return { state, targets };
+}
+
+async function prepare(args) {
+  const t0 = Date.now();
+  const { state, targets } = await up(args);
+  const failLog = (n) => () => `--- ${n} log (${state.procs[n]?.log}) ---\n${cleanLog(state.procs[n]?.log)}`;
+  const exited = (n) => state.procs[n] && !alive(state.procs[n].pid) && `${n} process exited`;
+  if (targets.includes("node")) {
+    const o = SERVICES.node.origin;
+    await waitFor("node /healthz/ready=200 and / =200", async () => {
+      if (exited("node")) return exited("node");
+      const [r, a] = [await statusOf(`${o}/healthz/ready`), await statusOf(`${o}/`)];
+      return (r === 200 && a === 200) || `ready=${r} /=${a}`;
+    }, 45_000, failLog("node"));
+  }
+  if (targets.includes("hono")) {
+    const o = SERVICES.hono.origin;
+    await waitFor("hono / and /healthz/live", async () => {
+      if (exited("hono")) return exited("hono");
+      const [h, l] = [await statusOf(`${o}/`), await statusOf(`${o}/healthz/live`)];
+      return (h === 200 && l === 200) || `/=${h} live=${l}`;
+    }, 90_000, failLog("hono"));
+  }
+  if (targets.includes("docs")) {
+    await waitFor("docs / (Mintlify)", async () => {
+      if (exited("docs")) return exited("docs");
+      const s = await statusOf(`${SERVICES.docs.origin}/guide/getting-started`, 30_000);
+      return s === 200 || `status=${s}`;
+    }, 600_000, failLog("docs"));
+  }
+  step(`ready in ${Math.round((Date.now() - t0) / 1000)}s`);
+  for (const t of targets) log(`  ${t.padEnd(5)} ${SERVICES[t].origin}`);
+}
+
+async function cdpTargets() {
+  try {
+    return await (await fetch(`${CDP}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+  } catch {
+    return null;
+  }
+}
+const appOrigins = () => Object.values(SERVICES).flatMap((s) => [s.origin, s.origin.replace("127.0.0.1", "localhost"), s.origin.replace("localhost", "127.0.0.1")]);
+const isAppUrl = (u) => appOrigins().some((o) => u.startsWith(o));
+
+async function doctor() {
+  const state = loadState();
+  let ok = true;
+  log(`repo HEAD        ${sh("git", ["rev-parse", "--short", "HEAD"]).stdout.trim()}  source=${sourceHash()} built=${state.builtSource ?? "never"}`);
+  if (state.builtSource && state.builtSource !== sourceHash()) {
+    ok = false;
+    log("  ! source changed since last build: run `prepare` to rebuild and restart");
+  }
+  log(`postgres         ${pgState()} (${PG.container}, 127.0.0.1:${PG.port})`);
+  for (const [name, svc] of Object.entries(SERVICES)) {
+    const p = state.procs[name];
+    const holder = portHolder(svc.port);
+    const owned = holder && ownsPid(state, holder.pid);
+    let line = `${name.padEnd(16)} `;
+    if (p && alive(p.pid)) line += `running pid ${p.pid} since ${p.startedAt}`;
+    else if (p) {
+      line += `DEAD (pid ${p.pid}); see ${p.log}`;
+      ok = false;
+    } else line += "not started by helper";
+    if (holder && !owned) line += `  ! port ${svc.port} held by foreign pid ${holder.pid}: ${holder.cmd}`;
+    if (p && alive(p.pid)) {
+      const probe = name === "docs" ? "/" : name === "hono" ? "/healthz/live" : "/healthz/ready";
+      line += `  ${probe}=${await statusOf(svc.origin + probe, name === "docs" ? 20000 : 3000)}`;
+    }
+    log(line);
+  }
+  const tabs = await cdpTargets();
+  if (!tabs) log("shared browser   NOT reachable at 127.0.0.1:9222 (call browser_state to start it)");
+  else {
+    const pages = tabs.filter((t) => t.type === "page");
+    const app = pages.filter((t) => isAppUrl(t.url));
+    log(`shared browser   up, ${pages.length} page(s); app tabs: ${app.map((t) => t.url).join(", ") || "none"}`);
+    log("sign-in          not applicable (no auth in any example app)");
+  }
+  process.exit(ok ? 0 : 1);
+}
+
+async function sharedLogin() {
+  const tabs = await cdpTargets();
+  if (!tabs) die("shared browser not reachable at http://127.0.0.1:9222; call browser_state first");
+  log("shared browser reachable. healthzkit apps have no sign-in, so nothing to add.");
+  log("Open one of:");
+  for (const [n, s] of Object.entries(SERVICES)) log(`  ${n.padEnd(5)} ${s.origin}/`);
+}
+
+// ---------- api ----------
+function nextPath(dir, name, ext) {
+  fs.mkdirSync(dir, { recursive: true });
+  let p = path.join(dir, `${name}${ext}`);
+  for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, `${name}-${i}${ext}`);
+  return p;
+}
+const artifactDir = () => path.join(ARTIFACTS, process.env.VERIFY_RUN || "adhoc");
+function takeOpt(args, name) {
+  const i = args.indexOf(name);
+  if (i === -1) return undefined;
+  const v = args[i + 1];
+  args.splice(i, 2);
+  return v;
+}
+
+async function api(args) {
+  const target = takeOpt(args, "--target") ?? "node";
+  const data = takeOpt(args, "--data");
+  const save = takeOpt(args, "--save");
+  const headers = {};
+  for (let h; (h = takeOpt(args, "-H")); ) {
+    const [k, ...v] = h.split(":");
+    headers[k.trim()] = v.join(":").trim();
+  }
+  const [method, p] = args;
+  if (!method || !p) die("usage: api <METHOD> <path> [--target node|hono|lab|docs] [--data json|@file] [-H 'k: v'] [--save name]");
+  const svc = SERVICES[target] ?? die(`unknown target ${target}`);
+  let body;
+  if (data) body = data.startsWith("@") ? fs.readFileSync(data.slice(1)) : data;
+  if (body && !headers["content-type"]) headers["content-type"] = "application/json";
+  const url = svc.origin + p;
+  let r;
+  try {
+    r = await request(url, { method: method.toUpperCase(), body, headers, timeout: 15000 });
+  } catch (e) {
+    die(`${method} ${url}: ${e.cause?.code ?? e.message}`, "Is the target running? Run `prepare` (lab: `lab <file>`).");
+  }
+  const out = [`${method.toUpperCase()} ${url}`, `HTTP ${r.status}`, ...Object.entries(r.headers).map(([k, v]) => `${k}: ${v}`), "", r.body].join("\n");
+  log(out);
+  if (save) log(`saved ${saveText(save, out)}`);
+}
+function saveText(name, text) {
+  const f = nextPath(artifactDir(), name, ".txt");
+  fs.writeFileSync(f, text.endsWith("\n") ? text : text + "\n");
+  return f;
+}
+
+// ---------- postgres control (readiness outage) ----------
+async function db(args) {
+  const [sub, ...rest] = args;
+  if (pgState() === "absent") die("postgres container does not exist; run `prepare` first");
+  if (sub === "stop") {
+    docker(["stop", "-t", "2", PG.container]);
+    log(`postgres stopped (${PG.container})`);
+  } else if (sub === "start") {
+    await pgUp();
+    log("postgres running");
+  } else if (sub === "sql") {
+    const r = docker(["exec", PG.container, "psql", "-U", "postgres", "-h", "127.0.0.1", "-c", rest.join(" ")]);
+    process.stdout.write(r.stdout + r.stderr);
+    process.exit(r.status ?? 1);
+  } else if (sub === "status") log(pgState());
+  else die("usage: db stop|start|status|sql '<query>'");
+}
+
+// ---------- watch: probe timeline ----------
+async function probeLine(target, paths) {
+  const svc = SERVICES[target];
+  const parts = await Promise.all(
+    paths.map(async (p) => {
+      try {
+        const r = await request(svc.origin + p, { timeout: 2500 });
+        let rollup = "";
+        try {
+          rollup = JSON.parse(r.body).status ?? "";
+        } catch {}
+        return `${p}=${r.status}${rollup ? `(${rollup})` : ""}`;
+      } catch (e) {
+        return `${p}=ERR(${e.cause?.code ?? e.name})`;
+      }
+    }),
+  );
+  return parts.join("  ");
+}
+async function watch(args) {
+  const target = takeOpt(args, "--target") ?? "node";
+  const seconds = Number(takeOpt(args, "--seconds") ?? 12);
+  const until = takeOpt(args, "--until");
+  const save = takeOpt(args, "--save");
+  const paths = args.length ? args : ["/healthz/startup", "/healthz/live", "/healthz/ready", "/"];
+  const lines = [];
+  const t0 = Date.now();
+  while (Date.now() - t0 < seconds * 1000) {
+    const l = `+${((Date.now() - t0) / 1000).toFixed(1).padStart(5)}s  ${await probeLine(target, paths)}`;
+    log(l);
+    lines.push(l);
+    if (until && l.includes(until)) break;
+    await sleep(500);
+  }
+  if (save) log(`saved ${saveText(save, lines.join("\n"))}`);
+}
+
+// ---------- drain: SIGTERM the node example and record the shutdown timeline ----------
+async function drain(args) {
+  const save = takeOpt(args, "--save");
+  const signal = takeOpt(args, "--signal") ?? "SIGTERM";
+  const state = loadState();
+  const p = state.procs.node;
+  if (!p || !alive(p.pid)) die("node example is not running; run `prepare` first");
+  const lines = [`before: ${await probeLine("node", ["/healthz/live", "/healthz/ready", "/"])}`];
+  log(lines[0]);
+  const t0 = Date.now();
+  process.kill(p.pid, signal);
+  lines.push(`+  0.0s  sent ${signal} to pid ${p.pid}`);
+  log(lines.at(-1));
+  while (alive(p.pid) && Date.now() - t0 < 40_000) {
+    const l = `+${((Date.now() - t0) / 1000).toFixed(1).padStart(5)}s  ${await probeLine("node", ["/healthz/live", "/healthz/ready", "/"])}`;
+    log(l);
+    lines.push(l);
+    await sleep(500);
+  }
+  const l = alive(p.pid) ? "process still alive after 40s" : `process exited after ${((Date.now() - t0) / 1000).toFixed(1)}s`;
+  lines.push(l, "--- node log tail ---", cleanLog(p.log, 10));
+  log(lines.slice(-3).join("\n"));
+  delete state.procs.node;
+  saveState(state);
+  if (save) log(`saved ${saveText(save, lines.join("\n"))}`);
+  log("run `prepare` to start the node example again");
+}
+
+// ---------- lab: serve a scratch kit from a /tmp module ----------
+function importPackage(spec) {
+  // spec like "healthzkit", "@healthzkit/postgres/pg", "postgres/pg"
+  const s = spec.replace(/^@healthzkit\//, "");
+  const [name, ...sub] = s.split("/");
+  const dir = name === "healthzkit" ? "healthzkit" : name;
+  const pkg = JSON.parse(fs.readFileSync(`${ROOT}/packages/${dir}/package.json`, "utf8"));
+  const key = sub.length ? `./${sub.join("/")}` : ".";
+  let target = pkg.exports?.[key];
+  if (target && typeof target === "object") target = target.import ?? target.default;
+  if (!target) die(`packages/${dir}/package.json has no export "${key}"`);
+  return import(pathToFileURL(path.join(ROOT, "packages", dir, target)).href);
+}
+async function lab(args) {
+  const file = args[0];
+  if (!file) die("usage: lab <module.mjs> [--start]  (module default-exports async ({ healthzkit, importPackage, importFrom, pgUrl }) => config | kit)");
+  const state = loadState();
+  ensureBuild(state);
+  const holder = portHolder(SERVICES.lab.port);
+  if (holder) die(`port ${SERVICES.lab.port} busy`, `pid ${holder.pid}: ${holder.cmd} (stop a previous lab with \`lab-stop\`)`);
+  if (args.includes("--foreground")) {
+    const healthzkit = await importPackage("healthzkit");
+    const mod = await import(pathToFileURL(path.resolve(file)).href);
+    // importFrom("apps/example-node", "pg") resolves a driver from that workspace's node_modules.
+    const importFrom = async (dir, spec) => {
+      const m = await import(pathToFileURL(createRequire(path.join(ROOT, dir, "package.json")).resolve(spec)).href);
+      return m.default ?? m;
+    };
+    let kit = await mod.default({ healthzkit, importPackage, importFrom, pgUrl: PG.url });
+    if (!(kit instanceof healthzkit.HealthKit)) kit = healthzkit.createHealthKit(kit);
+    if (args.includes("--start")) kit.start();
+    const handler = healthzkit.createFetchHandler(kit);
+    http
+      .createServer(async (req, res) => {
+        const url = `${SERVICES.lab.origin}${req.url}`;
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const body = ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks);
+        const r = await handler(new Request(url, { method: req.method, headers: req.headers, body }));
+        res.writeHead(r.status, Object.fromEntries(r.headers));
+        res.end(Buffer.from(await r.arrayBuffer()));
+      })
+      .listen(SERVICES.lab.port, "127.0.0.1", () => console.log(`lab listening on ${SERVICES.lab.origin}`));
+    return;
+  }
+  if (state.procs.lab) await stopProc(state, "lab");
+  startProc(state, "lab", process.execPath, [fileURLToPath(import.meta.url), "lab", path.resolve(file), "--foreground", ...args.slice(1)], { cwd: "." });
+  await waitFor("lab", async () => (alive(state.procs.lab.pid) ? (await statusOf(`${SERVICES.lab.origin}/healthz/live`)) > 0 || "no response" : "lab exited"), 15_000, () => cleanLog(state.procs.lab?.log));
+  log(`lab ready at ${SERVICES.lab.origin} (routes /healthz/live|ready|startup; anything else 404)`);
+}
+
+// ---------- capture: screenshot + accessibility tree from the shared browser ----------
+async function cdpSession(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = () => rej(new Error(`cannot open CDP websocket ${wsUrl}`));
+  });
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { res, rej } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? rej(new Error(msg.error.message)) : res(msg.result);
+    }
+  };
+  return {
+    send: (method, params = {}) =>
+      new Promise((res, rej) => {
+        const mid = ++id;
+        pending.set(mid, { res, rej });
+        ws.send(JSON.stringify({ id: mid, method, params }));
+      }),
+    close: () => ws.close(),
+  };
+}
+function axText(nodes) {
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const lines = [];
+  const walk = (n, depth) => {
+    const role = n.role?.value;
+    const name = n.name?.value;
+    const skip = n.ignored || ["none", "generic", "InlineTextBox", "LineBreak"].includes(role);
+    if (!skip && (role !== "StaticText" || name)) {
+      const props = (n.properties ?? []).filter((p) => ["level", "checked", "expanded", "selected", "disabled", "url"].includes(p.name)).map((p) => `${p.name}=${p.value?.value}`);
+      lines.push(`${"  ".repeat(depth)}- ${role}${name ? ` "${name.replace(/\s+/g, " ").slice(0, 200)}"` : ""}${props.length ? ` [${props.join(", ")}]` : ""}`);
+    }
+    for (const c of n.childIds ?? []) {
+      const child = byId.get(c);
+      if (child) walk(child, skip ? depth : depth + 1);
+    }
+  };
+  const root = nodes.find((n) => !n.parentId) ?? nodes[0];
+  if (root) walk(root, 0);
+  return lines.join("\n");
+}
+async function capture(args) {
+  const name = args.find((a) => !a.startsWith("-"));
+  const urlMatch = takeOpt(args, "--url");
+  if (!name) die("usage: capture <name> [--url <substring>]");
+  const tabs = await cdpTargets();
+  if (!tabs) die("shared browser not reachable at 127.0.0.1:9222; call browser_state");
+  const pages = tabs.filter((t) => t.type === "page");
+  const tab = urlMatch ? pages.find((t) => t.url.includes(urlMatch)) : pages.find((t) => isAppUrl(t.url));
+  if (!tab) die(`no app tab found${urlMatch ? ` matching ${urlMatch}` : ""}`, `open tabs:\n${pages.map((t) => `  ${t.url}`).join("\n")}`);
+  const s = await cdpSession(tab.webSocketDebuggerUrl);
+  try {
+    const shot = await s.send("Page.captureScreenshot", { format: "png" });
+    await s.send("Accessibility.enable");
+    const { nodes } = await s.send("Accessibility.getFullAXTree");
+    const png = nextPath(artifactDir(), name, ".png");
+    const aria = png.replace(/\.png$/, ".aria.txt");
+    fs.writeFileSync(png, Buffer.from(shot.data, "base64"));
+    fs.writeFileSync(aria, `url: ${tab.url}\ntitle: ${tab.title}\n\n${axText(nodes)}\n`);
+    log(`saved ${png}\nsaved ${aria}`);
+  } finally {
+    s.close();
+  }
+}
+
+// ---------- gif ----------
+function gif(args) {
+  const video = args[0];
+  if (!video || !fs.existsSync(video)) die("usage: gif <video.mp4> (the path recording_end returned)");
+  const size = fs.statSync(video).size;
+  const dur = Number(sh("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video]).stdout.trim());
+  if (size > 10 * 1024 * 1024 || !(dur <= 15)) {
+    log(`no gif made: recording is ${dur.toFixed?.(1) ?? dur}s / ${(size / 1048576).toFixed(1)} MB (limit 15s / 10 MB); share the MP4`);
+    return;
+  }
+  const out = nextPath(path.dirname(video), path.basename(video, path.extname(video)), ".gif");
+  const filter = "fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer";
+  const r = sh("ffmpeg", ["-v", "error", "-y", "-i", video, "-filter_complex", filter, out]);
+  if (r.status !== 0) die("ffmpeg failed", r.stderr);
+  log(`saved ${out} (${(fs.statSync(out).size / 1024).toFixed(0)} KB)`);
+}
+
+// ---------- logs / cleanup ----------
+function logs(args) {
+  const name = args[0] ?? "node";
+  const state = loadState();
+  const file = state.procs[name]?.log ?? `${WORK}/${name}.log`;
+  log(`--- ${file} ---\n${cleanLog(file, Number(args[1] ?? 40))}`);
+}
+async function cleanup() {
+  const state = loadState();
+  for (const name of Object.keys(state.procs)) await stopProc(state, name);
+  if (pgState() !== "absent") {
+    docker(["rm", "-f", PG.container]);
+    step(`removed container ${PG.container}`);
+  }
+  fs.rmSync(`${WORK}/wrangler-state`, { recursive: true, force: true });
+  step(`artifacts kept in ${ARTIFACTS}`);
+}
+
+const HELP = `control-healthzkit <command>
+  prepare [node|hono|docs|all] [--rebuild]  install/build if changed, start or reuse, wait until usable
+  up [targets]                              start or reuse without waiting
+  doctor                                    read-only status (exit 1 if unhealthy)
+  shared-login                              check the shared browser (no auth in these apps)
+  api <METHOD> <path> [--target node|hono|lab|docs] [--data json|@file] [-H 'k: v'] [--save name]
+  watch [paths...] [--target node] [--seconds 12] [--until text] [--save name]
+  db stop|start|status|sql '<query>'        control the helper's postgres (readiness outage)
+  drain [--signal SIGTERM] [--save name]    signal the node example and record the shutdown timeline
+  lab <module.mjs> [--start]                serve a scratch kit on :3200; lab-stop stops it
+  capture <name> [--url substr]             save app tab screenshot + accessibility tree
+  gif <video.mp4>                           short GIF beside a recording
+  logs [node|hono|docs|lab] [lines]
+  cleanup                                   stop helper processes and container; keep artifacts`;
+
+const [cmd, ...args] = process.argv.slice(2);
+const commands = {
+  up: async () => {
+    await up(args);
+  },
+  prepare: () => prepare(args),
+  doctor,
+  "shared-login": sharedLogin,
+  api: () => api(args),
+  watch: () => watch(args),
+  db: () => db(args),
+  drain: () => drain(args),
+  lab: () => lab(args),
+  "lab-stop": async () => stopProc(loadState(), "lab"),
+  capture: () => capture(args),
+  gif: () => gif(args),
+  logs: () => logs(args),
+  cleanup,
+};
+if (!commands[cmd]) {
+  log(HELP);
+  process.exit(cmd ? 1 : 0);
+}
+await commands[cmd]();
