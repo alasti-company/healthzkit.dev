@@ -1,0 +1,25 @@
+patches/node-gyp@12.4.0.patch
+  s_1e1b030e2808b1::t_5163d202cb5a3c 1-14
+pnpm-workspace.yaml
+  s_1e1b030e2808b1::t_5163d202cb5a3c 28-29,35-36,38-44
+  s_1e1b030e2808b1::t_6c64a8baf8587f 34
+patches/sqlite3@6.0.1.patch
+  s_1e1b030e2808b1::t_75819661427991 5
+  s_1e1b030e2808b1::t_5163d202cb5a3c 1-4,6-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6b178b51a0a4e415dd650fc10ccc37915f2f7d79",
+  "prompts": {},
+  "sessions": {
+    "s_1e1b030e2808b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23dcd-1b9c-78d0-99d9-3d3954a71f6a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
