@@ -1,0 +1,10 @@
+skill: .agents/skills/verify-healthzkit/SKILL.md
+paths:
+  - "packages/*/src/**"
+  - "packages/*/package.json"
+  - "apps/example-node/src/**"
+  - "apps/example-node/package.json"
+  - "apps/example-hono/src/**"
+  - "apps/example-hono/wrangler.jsonc"
+  - "apps/docs/**"
+  - "tools/shared/**"

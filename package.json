@@ -22,7 +22,7 @@
     "version-packages": "vpx changeset version && vp fmt",
     "publish": "vp run -r build && vpx changeset publish",
     "audit:security": "node tools/security-audit.mjs",
-    "test:security": "vp test --run tools/security-audit.test.mjs"
+    "test:security": "vp test --run tools/security-audit.test.mjs tools/node-gyp-download.test.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
