@@ -37,7 +37,6 @@ overrides:
   "vitest@*": 5.0.5
   # Security patches for transitive dependencies (see tools/security-audit.mjs).
   fast-xml-parser@5: ^5.12.1
-  tar@7: ^8.1.2
   ws@8: ^8.23.1
 
 peerDependencyRules:
