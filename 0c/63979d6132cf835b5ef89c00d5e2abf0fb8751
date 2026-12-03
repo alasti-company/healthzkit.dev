@@ -1,0 +1,19 @@
+apps/docs/analytics.js
+  s_1e1b030e2808b1::t_2295134fd3c148 9-16,18-20,22-28,31-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0c63979d6132cf835b5ef89c00d5e2abf0fb8751",
+  "prompts": {},
+  "sessions": {
+    "s_1e1b030e2808b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23dcd-1b9c-78d0-99d9-3d3954a71f6a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
