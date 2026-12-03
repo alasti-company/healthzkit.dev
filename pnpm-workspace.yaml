@@ -34,7 +34,7 @@ minimumReleaseAgeExclude:
   - tar@8.1.2
 overrides:
   "fast-xml-parser@<5.12.1": ^5.12.1
-  "tar@<8.0.2": ^8.1.2
+  "tar@<7.5.24": ^7.5.24
   "ws@>=8.0.0 <8.23.0": ^8.23.1
   "vite@*": "catalog:"
   "vitest@*": 5.0.5
