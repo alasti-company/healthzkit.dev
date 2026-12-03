@@ -30,14 +30,18 @@ catalog:
   wrangler: ^4.157.0
 
 catalogMode: prefer
-minimumReleaseAgeExclude:
-  - tar@8.1.2
 overrides:
+  "fast-xml-parser@5.12.0": 5.12.1
+  "node-gyp>tar": 8.0.4
+  "sqlite3>tar": 8.0.4
   "vite@*": "catalog:"
-  "vitest@*": 5.0.5
-  # Security patches for transitive dependencies (see tools/security-audit.mjs).
-  fast-xml-parser@5: ^5.12.1
-  ws@8: ^8.23.1
+  "vitest@*": 5.1.0
+  "ws@>=8.0.0 <8.23.0": 8.23.1
+
+# Remove these patches when the native build tools support the tar v8 API.
+patchedDependencies:
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  sqlite3@6.0.1: patches/sqlite3@6.0.1.patch
 
 peerDependencyRules:
   allowAny:
