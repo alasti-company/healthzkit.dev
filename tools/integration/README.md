@@ -43,15 +43,15 @@ be reachable from the host running tests. Compose's external listener is fixed t
 
 ## Coverage and versions
 
-| Service image                          | Real driver coverage                     | Scenarios                                                                                                               |
-| -------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Postgres 17 Alpine                     | `pg` 8                                   | Repeated probes, SQL error, pool reuse/release, refused connection                                                      |
-| Redis 7 Alpine                         | `ioredis` 5                              | Repeated probes, command error, caller reuse, refused connection                                                        |
-| Redis 7 Alpine                         | BullMQ 5                                 | Repeated empty-queue count reads, kit shutdown ownership, closed Queue, refused connection; no probe jobs               |
-| RabbitMQ 4.1 Alpine                    | `amqplib` 2, `amqp-connection-manager` 5 | Repeated channel/connection probes, closed-connection operation, refused handshake, disconnected manager, owner cleanup |
-| Apache Kafka 3.9.1 (single-node KRaft) | `kafkajs` 2                              | Repeated cluster probes, invalid-topic broker error through metadata, caller admin reuse, refused connection            |
-| MySQL 8.4                              | `mysql2` 3 promise pool                  | Repeated probes with a one-connection pool, SQL error and recovery, refused connection, owner cleanup                   |
-| MongoDB 8.0                            | `mongodb` 7, Mongoose 9                  | Repeated pings, unknown-command server error through metadata, caller reuse, refused connection, owner cleanup          |
+| Service image                          | Real driver coverage                     | Scenarios                                                                                                                                            |
+| -------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Postgres 17 Alpine                     | `pg` 8                                   | Repeated probes, SQL error, borrowed connection release, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
+| Redis 7 Alpine                         | `ioredis` 5                              | Repeated probes, command error, supplied connection survives `kit.close()`, owned connection disconnects, refused connection stops reconnecting      |
+| Redis 7 Alpine                         | BullMQ 5                                 | Repeated empty-queue count reads, supplied Queue survives `kit.close()`, closed Queue, refused connection; no adapter-owned client and no probe jobs |
+| RabbitMQ 4.1 Alpine                    | `amqplib` 2, `amqp-connection-manager` 5 | Channel release, supplied connection survives `kit.close()`, owned connection closes, refused handshake, owned manager reconnect stops               |
+| Apache Kafka 3.9.1 (single-node KRaft) | `kafkajs` 2                              | Repeated cluster probes, temporary admin release, invalid-topic broker error, supplied client survives `kit.close()`, refused connection             |
+| MySQL 8.4                              | `mysql2` 3 promise pool                  | Repeated probes, borrowed connection release, SQL error, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
+| MongoDB 8.0                            | `mongodb` 7, Mongoose 9                  | Repeated pings, borrowed connection release, server command error, supplied client survives `kit.close()`, owned client closes, refused connection   |
 
 Exact driver patch versions are locked in `pnpm-lock.yaml`. These are configured service
 versions, not a claim that every peer dependency version has integration coverage.
@@ -66,23 +66,28 @@ and the service packages not listed here.
 New suites have 15-second test deadlines; connections/requests/server selection
 use one-second driver bounds, Kafka retries are disabled, and MongoDB read/write
 retries are disabled. MySQL disables pool queuing and sets a one-second server
-SELECT execution limit. RabbitMQ manager startup has a two-second ceiling and
-the owner closes managers to stop reconnect timers. CI also bounds Compose startup
-to 180 seconds and the whole job to 15 minutes. Test/process deadlines are fallback
-ceilings, not cancellation APIs for driver operations.
+SELECT execution limit. Owned MySQL pools put that limit in the health query.
+RabbitMQ manager startup has a two-second ceiling. Owned managers use a one-second
+reconnect interval so a missed `kit.close()` is visible. CI also bounds Compose
+startup to 180 seconds and the whole job to 15 minutes. Test/process deadlines are
+fallback ceilings, not cancellation APIs for driver operations.
 
-Successful connections, pools and Mongoose instances are caller-owned and closed
-in `finally`; the Kafka adapter disconnects each temporary admin while an independent
-caller admin verifies continued usability. Refused ports are temporarily reserved
-on loopback and released before probing (a small OS port-reuse race is possible).
-The amqplib refused-connection case uses URL mode but never acquires a connection.
-No suite depends on the disposal API planned in #83. Add library-owned disposal
-coverage after that API lands; these tests deliberately preserve client injection.
+Checked-out Postgres and MySQL connections, AMQP channels, and KafkaJS admins are
+released after a successful probe and after a failed probe. Supplied clients, pools,
+connections, and BullMQ queues stay open and usable after `kit.close()`. The caller
+closes them in `finally`. Adapter-owned clients and pools close on `kit.close()`,
+and a second close is the same shutdown. Owned ioredis, MongoDB, Mongoose, and
+RabbitMQ connections stay usable across a failed probe and are gone after close.
+Refused ports are temporarily reserved on loopback and released before probing
+(a small OS port-reuse race is possible). A refused connection does not leave an
+adapter-created client reconnecting. amqplib URL mode does not keep a connection
+when the handshake fails. BullMQ does not create a client.
 
-MongoDB/Kafka operation failures run real server commands inside metadata callbacks;
-they test error translation and subsequent client usability. RabbitMQ tests create
-an exclusive auto-deleted queue, Kafka requests an invalid empty topic, and database
-queries do not write application data. Do not point the suites at production.
+MongoDB and Kafka operation failures run real server commands inside metadata
+callbacks. They test error translation, release, and subsequent client usability.
+RabbitMQ tests create an exclusive auto-deleted queue, Kafka requests an invalid
+empty topic, and database queries do not write application data. Do not point the
+suites at production.
 
 CI captures Compose logs on failure and tears down with `if: always()`, including
 after startup/test failures. For local diagnosis use

@@ -1,11 +1,20 @@
-import { createServer } from "node:net";
-import { once } from "node:events";
 import { Redis } from "ioredis";
+import { once } from "node:events";
 import { describe, expect, it } from "vite-plus/test";
+import {
+  assertDisposed,
+  closeTwice,
+  delay,
+  marker,
+  readinessKit,
+  refusedPort,
+  serviceUrl,
+  socketsTo,
+  waitFor,
+} from "../../../tools/shared/test-support/integration.ts";
 import { ioredisAdapter } from "../src/ioredis.ts";
 
 const integration = process.env.HEALTHZKIT_INTEGRATION === "1";
-const url = process.env.HEALTHZKIT_REDIS_URL;
 const redisOptions = {
   lazyConnect: true,
   retryStrategy: () => null,
@@ -13,13 +22,22 @@ const redisOptions = {
   connectTimeout: 1_000,
 };
 
+function namedClients(list: string, name: string): number {
+  return list.split("\n").filter((line) => new RegExp(`(?:^| )name=${name}(?: |$)`).test(line))
+    .length;
+}
+
+async function clientNames(observer: Redis, name: string): Promise<number> {
+  return namedClients(String(await observer.call("CLIENT", "LIST")), name);
+}
+
 describe.skipIf(!integration)("ioredis real-service integration", () => {
-  it("reuses the caller's connection and lets the owner close it", async () => {
-    if (!url) throw new Error("Set HEALTHZKIT_REDIS_URL for integration tests");
-    const client = new Redis(url, redisOptions);
+  it("reuses the caller's connection and leaves it open after kit close", async () => {
+    const client = new Redis(serviceUrl("REDIS"), redisOptions);
     client.on("error", () => {}); // The adapter reports command/connect failures as check results.
+    const adapter = ioredisAdapter({ client });
+    const kit = readinessKit(adapter);
     try {
-      const adapter = ioredisAdapter({ client });
       let connectionId: unknown;
       for (let index = 0; index < 10; index++) {
         expect((await adapter.check()).status).toBe("ok");
@@ -32,8 +50,13 @@ describe.skipIf(!integration)("ioredis real-service integration", () => {
       expect((await failing.check()).status).toBe("fail");
       expect(client.status).toBe("ready");
       expect((await adapter.check()).status).toBe("ok");
+      await closeTwice(kit);
+      expect(client.status).toBe("ready");
+      expect(await client.ping()).toBe("PONG");
+      assertDisposed(await adapter.check());
       expect(await client.ping()).toBe("PONG");
     } finally {
+      await kit.close();
       if (client.status !== "end") {
         const ended = once(client, "end");
         client.disconnect();
@@ -41,28 +64,114 @@ describe.skipIf(!integration)("ioredis real-service integration", () => {
       }
     }
     expect(client.status).toBe("end");
-  });
+  }, 15_000);
 
-  it("reports an unavailable service without reconnecting or leaving an open connection", async () => {
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("Expected a TCP address");
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-    const client = new Redis(`redis://127.0.0.1:${address.port}`, redisOptions);
-    client.on("error", () => {});
+  it("leaves an owned connection ready after a command error and disconnects it on kit close", async () => {
+    const name = marker("hz-redis-owned");
+    const failureName = marker("hz-redis-fail");
+    const observer = new Redis(serviceUrl("REDIS"), {
+      ...redisOptions,
+      connectionName: marker("hz-redis-observer"),
+    });
+    observer.on("error", () => {});
+    const limits = {
+      connectTimeout: 1_000,
+      maxRetriesPerRequest: 0,
+      retryStrategy: () => null,
+    };
+    const adapter = ioredisAdapter({
+      connectionString: serviceUrl("REDIS"),
+      redisOptions: { ...limits, connectionName: name },
+    });
+    const failing = ioredisAdapter({
+      connectionString: serviceUrl("REDIS"),
+      redisOptions: { ...limits, connectionName: failureName },
+      command: "HEALTHZKIT_UNKNOWN_COMMAND",
+    });
+    const kit = readinessKit(adapter);
+    const failureKit = readinessKit(failing);
     try {
-      const adapter = ioredisAdapter({ client });
+      expect((await adapter.check()).status).toBe("ok");
+      expect((await adapter.check()).status).toBe("ok");
+      expect(await clientNames(observer, name)).toBe(1);
+
+      const firstFailure = await failing.check();
+      const secondFailure = await failing.check();
+      expect(firstFailure.error).toMatchObject({
+        message: expect.stringMatching(/unknown command/i),
+      });
+      expect(secondFailure.error).toMatchObject({
+        message: expect.stringMatching(/unknown command/i),
+      });
+      expect(await clientNames(observer, failureName)).toBe(1);
+
+      await closeTwice(kit);
+      await closeTwice(failureKit);
+      await waitFor(async () => (await clientNames(observer, name)) === 0);
+      await waitFor(async () => (await clientNames(observer, failureName)) === 0);
+      assertDisposed(await adapter.check());
+      assertDisposed(await failing.check());
+      expect(await clientNames(observer, name)).toBe(0);
+      expect(await clientNames(observer, failureName)).toBe(0);
+    } finally {
+      await kit.close();
+      await failureKit.close();
+      if (observer.status !== "end") observer.disconnect();
+    }
+  }, 15_000);
+
+  it("reports an unavailable service without reconnecting a supplied client", async () => {
+    const port = await refusedPort();
+    const client = new Redis(`redis://127.0.0.1:${port}`, redisOptions);
+    client.on("error", () => {});
+    const adapter = ioredisAdapter({ client });
+    const kit = readinessKit(adapter);
+    try {
       for (let index = 0; index < 3; index++) {
         const result = await adapter.check();
         expect(result.status).toBe("fail");
         expect(result.error).toBeTruthy();
         expect(client.status).toBe("end");
       }
+      await closeTwice(kit);
+      expect(client.status).toBe("end");
+      assertDisposed(await adapter.check());
+      expect(socketsTo(port)).toBe(0);
     } finally {
+      await kit.close();
       client.disconnect();
     }
-  });
+  }, 15_000);
+
+  it("stops an owned client from reconnecting after a refused connection", async () => {
+    const port = await refusedPort();
+    let retries = 0;
+    const adapter = ioredisAdapter({
+      connectionString: `redis://127.0.0.1:${port}`,
+      redisOptions: {
+        connectTimeout: 1_000,
+        maxRetriesPerRequest: 0,
+        // Finite retries so a missed disconnect cannot spin until the process ceiling.
+        retryStrategy: () => {
+          retries += 1;
+          return retries < 20 ? 100 : null;
+        },
+      },
+    });
+    const kit = readinessKit(adapter);
+    try {
+      expect((await adapter.check()).status).toBe("fail");
+      await delay(250);
+      expect(retries).toBeGreaterThan(0);
+      await closeTwice(kit);
+      await delay(50);
+      const settled = retries;
+      await delay(400);
+      expect(retries).toBe(settled);
+      assertDisposed(await adapter.check());
+      expect(socketsTo(port)).toBe(0);
+    } finally {
+      await kit.close();
+    }
+  }, 15_000);
 });

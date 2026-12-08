@@ -1,16 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { Queue } from "bullmq";
-import { createHealthKit } from "healthzkit";
 import { describe, expect, it } from "vite-plus/test";
-import { refusedPort, serviceUrl } from "../../../tools/shared/test-support/integration.ts";
+import {
+  closeTwice,
+  expectNoReconnect,
+  marker,
+  readinessKit,
+  refusedPort,
+  serviceUrl,
+} from "../../../tools/shared/test-support/integration.ts";
 import { bullmqAdapter } from "../src/bullmq.ts";
 
-function queue(host: string, port: number) {
+function queue(host: string, port: number, connectionName?: string) {
   const client = new Queue(`healthzkit-${randomUUID()}`, {
     skipMetasUpdate: true,
     connection: {
       host,
       port,
+      ...(connectionName ? { connectionName } : {}),
       connectTimeout: 1_000,
       commandTimeout: 1_000,
       maxRetriesPerRequest: 0,
@@ -25,11 +32,13 @@ function queue(host: string, port: number) {
 describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
   "BullMQ real-service integration",
   () => {
-    it("reads empty queue counts repeatedly, preserves owner access after kit close, and reports a closed queue", async () => {
+    it("reads empty queue counts repeatedly and leaves the supplied Queue open after kit close", async () => {
       const url = new URL(serviceUrl("REDIS"));
-      const client = queue(url.hostname, Number(url.port || 6379));
+      const name = marker("hz-bullmq");
+      const client = queue(url.hostname, Number(url.port || 6379), name);
+      // The adapter never opens a connection of its own and has nothing to release.
       const adapter = bullmqAdapter({ queue: client, thresholds: { waiting: 0, paused: 0 } });
-      const kit = createHealthKit({ checks: [{ name: "queue", type: ["readiness"], adapter }] });
+      const kit = readinessKit(adapter);
       try {
         await client.waitUntilReady();
         for (let index = 0; index < 5; index++) {
@@ -40,8 +49,16 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
             },
           });
         }
-        await kit.close();
+        const listClients = async () => {
+          const redis = (await client.client) as unknown as {
+            call(...args: string[]): Promise<unknown>;
+          };
+          return String(await redis.call("CLIENT", "LIST"));
+        };
+        expect(await listClients()).toContain(`name=${name}`);
+        await closeTwice(kit);
         expect(await client.getJobCounts("waiting")).toMatchObject({ waiting: 0 });
+        expect(await listClients()).toContain(`name=${name}`);
         await client.close();
         expect((await adapter.check()).status).toBe("fail");
       } finally {
@@ -91,14 +108,19 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
       }
     }, 15_000);
 
-    it("bounds refused connections without retrying forever", async () => {
-      const client = queue("127.0.0.1", await refusedPort());
+    it("bounds refused connections and leaves the supplied Queue for the caller to close", async () => {
+      const port = await refusedPort();
+      const client = queue("127.0.0.1", port);
+      const adapter = bullmqAdapter({ queue: client });
+      const kit = readinessKit(adapter);
       try {
-        const adapter = bullmqAdapter({ queue: client });
         for (let index = 0; index < 3; index++) {
           expect((await adapter.check()).status).toBe("fail");
         }
+        await closeTwice(kit);
+        await expectNoReconnect(port, 400);
       } finally {
+        await kit.close();
         await client.close();
       }
     }, 15_000);

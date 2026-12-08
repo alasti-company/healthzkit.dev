@@ -1,17 +1,46 @@
-import { createServer } from "node:net";
 import { Pool } from "pg";
 import { describe, expect, it } from "vite-plus/test";
+import {
+  assertDisposed,
+  closeTwice,
+  expectNoReconnect,
+  marker,
+  readinessKit,
+  refusedPort,
+  serviceUrl,
+  socketsTo,
+  waitFor,
+} from "../../../tools/shared/test-support/integration.ts";
 import { pgAdapter } from "../src/pg.ts";
 
 const integration = process.env.HEALTHZKIT_INTEGRATION === "1";
-const connectionString = process.env.HEALTHZKIT_POSTGRES_URL;
+
+function ownedUrl(name: string): string {
+  const url = new URL(serviceUrl("POSTGRES"));
+  url.searchParams.set("application_name", name);
+  url.searchParams.set("statement_timeout", "1000");
+  url.searchParams.set("query_timeout", "1000");
+  return url.toString();
+}
+
+async function backends(observer: Pool, name: string): Promise<Array<{ state: string | null }>> {
+  const result = await observer.query(
+    "SELECT state FROM pg_stat_activity WHERE application_name = $1 AND pid <> pg_backend_pid()",
+    [name],
+  );
+  return result.rows as Array<{ state: string | null }>;
+}
 
 describe.skipIf(!integration)("pg real-service integration", () => {
-  it("reuses a pool, releases successful and failed queries, and lets the owner close it", async () => {
-    if (!connectionString) throw new Error("Set HEALTHZKIT_POSTGRES_URL for integration tests");
-    const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 1_000 });
+  it("reuses a pool, releases successful and failed queries, and keeps a supplied pool open after kit close", async () => {
+    const pool = new Pool({
+      connectionString: serviceUrl("POSTGRES"),
+      max: 1,
+      connectionTimeoutMillis: 1_000,
+    });
+    const adapter = pgAdapter({ client: pool });
+    const kit = readinessKit(adapter);
     try {
-      const adapter = pgAdapter({ client: pool });
       for (let index = 0; index < 10; index++) {
         expect((await adapter.check()).status).toBe("ok");
         expect(pool.totalCount).toBe(1);
@@ -21,31 +50,73 @@ describe.skipIf(!integration)("pg real-service integration", () => {
       const failing = pgAdapter({ client: pool, query: "SELECT healthzkit_missing_column" });
       expect((await failing.check()).status).toBe("fail");
       expect(pool.idleCount).toBe(1);
+      expect(pool.waitingCount).toBe(0);
       expect((await adapter.check()).status).toBe("ok");
+      await closeTwice(kit);
+      expect(pool.totalCount).toBe(1);
+      expect(pool.idleCount).toBe(1);
+      expect((await pool.query("SELECT 1")).rowCount).toBe(1);
+      assertDisposed(await adapter.check());
+      expect(pool.idleCount).toBe(1);
     } finally {
+      await kit.close();
       await pool.end();
     }
     expect(pool.totalCount).toBe(0);
-  });
+  }, 15_000);
 
-  it("reports an unavailable service and does not retain failed connections", async () => {
-    // Reserve an ephemeral loopback port, then close it rather than assuming a fixed port is unused.
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("Expected a TCP address");
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
+  it("releases borrowed clients and closes an owned pool", async () => {
+    const observer = new Pool({
+      connectionString: serviceUrl("POSTGRES"),
+      max: 1,
+      connectionTimeoutMillis: 1_000,
+    });
+    const successName = marker("hz-pg-owned");
+    const failureName = marker("hz-pg-fail");
+    const success = pgAdapter({ connectionString: ownedUrl(successName) });
+    const failure = pgAdapter({
+      connectionString: ownedUrl(failureName),
+      query: "SELECT healthzkit_missing_column",
+    });
+    const successKit = readinessKit(success);
+    const failureKit = readinessKit(failure);
+    try {
+      expect((await success.check()).status).toBe("ok");
+      expect((await success.check()).status).toBe("ok");
+      expect(await backends(observer, successName)).toEqual([{ state: "idle" }]);
+
+      expect((await failure.check()).status).toBe("fail");
+      expect((await failure.check()).status).toBe("fail");
+      expect(await backends(observer, failureName)).toEqual([{ state: "idle" }]);
+
+      await closeTwice(successKit);
+      await closeTwice(failureKit);
+      await waitFor(async () => (await backends(observer, successName)).length === 0);
+      await waitFor(async () => (await backends(observer, failureName)).length === 0);
+      assertDisposed(await success.check());
+      assertDisposed(await failure.check());
+      expect(await backends(observer, successName)).toEqual([]);
+      expect(await backends(observer, failureName)).toEqual([]);
+    } finally {
+      await successKit.close();
+      await failureKit.close();
+      await observer.end();
+    }
+  }, 15_000);
+
+  it("reports an unavailable service and does not retain a supplied pool's failed connections", async () => {
+    const port = await refusedPort();
     const pool = new Pool({
       host: "127.0.0.1",
-      port: address.port,
+      port,
       user: "healthzkit",
       database: "healthzkit",
       connectionTimeoutMillis: 1_000,
+      max: 1,
     });
+    const adapter = pgAdapter({ client: pool });
+    const kit = readinessKit(adapter);
     try {
-      const adapter = pgAdapter({ client: pool });
       for (let index = 0; index < 3; index++) {
         const result = await adapter.check();
         expect(result.status).toBe("fail");
@@ -53,8 +124,44 @@ describe.skipIf(!integration)("pg real-service integration", () => {
         expect(pool.totalCount).toBe(0);
         expect(pool.waitingCount).toBe(0);
       }
+      await closeTwice(kit);
+      expect(pool.totalCount).toBe(0);
+      assertDisposed(await adapter.check());
+      expect(pool.totalCount).toBe(0);
     } finally {
+      await kit.close();
       await pool.end();
     }
-  });
+  }, 15_000);
+
+  it("does not keep an owned pool after a refused connection", async () => {
+    const port = await refusedPort();
+    const name = marker("hz-pg-refused");
+    const adapter = pgAdapter({
+      connectionString: `postgres://healthzkit:healthzkit@127.0.0.1:${port}/healthzkit?application_name=${name}&statement_timeout=1000&query_timeout=1000`,
+    });
+    const kit = readinessKit(adapter);
+    const observer = new Pool({
+      connectionString: serviceUrl("POSTGRES"),
+      max: 1,
+      connectionTimeoutMillis: 1_000,
+    });
+    try {
+      for (let index = 0; index < 3; index++) {
+        const result = await adapter.check();
+        expect(result.status).toBe("fail");
+        expect(result.error).toBeTruthy();
+        expect(socketsTo(port)).toBe(0);
+      }
+      expect(await backends(observer, name)).toEqual([]);
+      await closeTwice(kit);
+      assertDisposed(await adapter.check());
+      expect(socketsTo(port)).toBe(0);
+      await expectNoReconnect(port, 400);
+      expect(await backends(observer, name)).toEqual([]);
+    } finally {
+      await kit.close();
+      await observer.end();
+    }
+  }, 15_000);
 });
