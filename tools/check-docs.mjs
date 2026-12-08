@@ -105,12 +105,6 @@ console.log("Integration recipe: types, probes, failures, redaction, and ownersh
   await rm(temporary, { recursive: true, force: true });
 }
 
-const telemetryPackages = [
-  "prom-client",
-  "@prometheus-io/client",
-  "@opentelemetry/api",
-  "@opentelemetry/sdk-metrics",
-];
 for (const name of await readdir(join(root, "packages"))) {
   const manifest = JSON.parse(await readFile(join(root, "packages", name, "package.json"), "utf8"));
   for (const field of [
@@ -119,12 +113,12 @@ for (const name of await readdir(join(root, "packages"))) {
     "peerDependencies",
     "optionalDependencies",
   ]) {
-    for (const banned of telemetryPackages) {
-      assert.equal(
-        manifest[field]?.[banned],
-        undefined,
-        `${name} ${field} must not depend on ${banned}`,
-      );
+    for (const dependency of Object.keys(manifest[field] ?? {})) {
+      const banned =
+        dependency === "prom-client" ||
+        dependency.startsWith("@opentelemetry/") ||
+        dependency.startsWith("@prometheus-io/");
+      assert.equal(banned, false, `${name} ${field} must not depend on ${dependency}`);
     }
   }
 }
@@ -137,8 +131,9 @@ for (const [label, sourcePath] of [
   ["telemetry.ts", join(root, "apps/example-telemetry/src/telemetry.ts")],
   ["index.ts", join(root, "apps/example-telemetry/src/index.ts")],
 ]) {
+  const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const fences = [
-    ...observability.matchAll(new RegExp(`^\`\`\`ts ${label}\\n([\\s\\S]*?)^\`\`\``, "gm")),
+    ...observability.matchAll(new RegExp(`^\`\`\`ts ${escapedLabel}\\n([\\s\\S]*?)^\`\`\``, "gm")),
   ];
   assert.equal(fences.length, 1, `Expected one ${label} example`);
   assert.equal(

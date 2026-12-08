@@ -341,5 +341,23 @@ describe("health telemetry", () => {
       shutdownWithin(30, [() => Promise.resolve(), () => new Promise(() => {})]),
     ).rejects.toThrow("Shutdown deadline exceeded");
     await expect(shutdownWithin(0, [])).rejects.toThrow(RangeError);
+    await expect(shutdownWithin(2_147_483_648, [])).rejects.toThrow(RangeError);
+  });
+
+  it("finishes the sibling task when one shutdown task rejects", async () => {
+    let finished = false;
+    await expect(
+      shutdownWithin(1_000, [
+        () => Promise.reject(new Error("close failed")),
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(() => {
+              finished = true;
+              resolve();
+            }, 20);
+          }),
+      ]),
+    ).rejects.toThrow("close failed");
+    expect(finished).toBe(true);
   });
 });

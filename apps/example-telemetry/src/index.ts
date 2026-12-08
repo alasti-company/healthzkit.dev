@@ -13,7 +13,7 @@ function integerInRange(
   min: number,
   max: number,
 ) {
-  const parsed = value === undefined ? fallback : Number(value);
+  const parsed = value === undefined || value === "" ? fallback : Number(value);
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new Error(`Invalid ${name}`);
   return parsed;
 }
@@ -44,7 +44,9 @@ const hostname = process.env.METRICS_HOST ?? "0.0.0.0";
 
 kit.start();
 const server = await startPrometheusServer(telemetry.register, port, hostname);
-console.info(`Prometheus metrics on http://${hostname}:${port}/metrics`);
+const address = server.address();
+const boundPort = address !== null && typeof address === "object" ? address.port : port;
+console.info(`Prometheus metrics on http://${hostname}:${boundPort}/metrics`);
 
 let pending: Promise<void> | undefined;
 function shutdown() {

@@ -143,15 +143,20 @@ export async function shutdownWithin(
   deadlineMs: number,
   tasks: ReadonlyArray<() => Promise<unknown>>,
 ): Promise<void> {
-  if (!Number.isInteger(deadlineMs) || deadlineMs < 1) {
-    throw new RangeError("deadlineMs must be an integer of at least 1");
+  if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 2_147_483_647) {
+    throw new RangeError("deadlineMs must be an integer from 1 to 2147483647");
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("Shutdown deadline exceeded")), deadlineMs);
   });
   try {
-    await Promise.race([Promise.all(tasks.map((task) => task())), deadline]);
+    const settled = await Promise.race([Promise.allSettled(tasks.map((task) => task())), deadline]);
+    const reasons = settled.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (reasons.length === 1) throw reasons[0];
+    if (reasons.length > 1) throw new AggregateError(reasons, "Shutdown failed");
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }

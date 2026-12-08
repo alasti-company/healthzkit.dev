@@ -166,15 +166,20 @@ export async function shutdownWithin(
   deadlineMs: number,
   tasks: ReadonlyArray<() => Promise<unknown>>,
 ): Promise<void> {
-  if (!Number.isInteger(deadlineMs) || deadlineMs < 1) {
-    throw new RangeError("deadlineMs must be an integer of at least 1");
+  if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 2_147_483_647) {
+    throw new RangeError("deadlineMs must be an integer from 1 to 2147483647");
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("Shutdown deadline exceeded")), deadlineMs);
   });
   try {
-    await Promise.race([Promise.all(tasks.map((task) => task())), deadline]);
+    const settled = await Promise.race([Promise.allSettled(tasks.map((task) => task())), deadline]);
+    const reasons = settled.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (reasons.length === 1) throw reasons[0];
+    if (reasons.length > 1) throw new AggregateError(reasons, "Shutdown failed");
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -191,7 +196,7 @@ export async function shutdownWithin(
 
 `onStatusChange` runs when a check's effective status changes. The first observation sets the baseline and does not call the hook. `healthzkit_check_status_changes_total` / `healthzkit.check.status_changes` uses the new status. `previousStatus` stays on the event for logs and stays off the metric labels.
 
-`onFail.treatAs` is already applied when the hook runs. A failure remapped to `degraded` counts as an execution and, after the baseline, as a transition. The failure counter stays unchanged.
+`onFail.treatAs` is already applied when the hook runs. A failure remapped to `degraded` counts as an execution. It counts as a transition only when that effective status differs from the previous one. The failure counter stays unchanged.
 
 Labels are the check `name`, effective `status` (`ok`, `degraded`, or `fail`), and `source` (`on-demand` or `scheduled`). Leave error messages and adapter metadata off the labels. Hook payloads still carry those diagnostics. Treat them as internal, the same way [structured results](/guide/responses-and-http) do. Record the instruments in the callback and return immediately. healthzkit ignores a thrown error or a rejected promise, so keep the callback free of work that can fail the process. The meter provider exports on its interval.
 
@@ -199,13 +204,13 @@ Concurrent callers share one execution and one event. The `source` is the source
 
 ## Cached reads and staleness
 
-A cached read does not run the adapter again. That read does not call `onCheckComplete` or `onStatusChange`, including when the cached result is stale and the check fails. Call `checkLiveness()`, `checkReadiness()`, or `checkStartup()` and read that check's `cachedAt`. `cachedAt` is the ISO time of the cached execution. A stale cached success comes back as `status: "fail"` with `cachedAt` still set, and the failure counter stays at its previous value.
+A cached read does not run the adapter again. That read does not call `onCheckComplete` or `onStatusChange`, including when the cached result is stale and the check fails. Call `checkLiveness()`, `checkReadiness()`, or `checkStartup()` and read that check's `cachedAt`. `cachedAt` is the ISO time of the cached execution. A stale cached success creates a failure result that follows `onFail.treatAs`. `cachedAt` remains set, and the failure counter stays at its previous value.
 
 The staleness window is `intervalMs + jitterMs + timeout`. See [Scheduling](/guide/scheduling).
 
 ## Start and shut down
 
-Save this as the process entry. It starts the Prometheus server and the meter provider with the process. On `SIGTERM` or `SIGINT` it calls `kit.beginDrain()`, then runs `kit.close()`, the metrics server, and `provider.shutdown()` against one deadline.
+Save this as the process entry. It starts the Prometheus server and the meter provider with the process. On `SIGTERM` or `SIGINT` it calls `kit.beginDrain()`, then runs `kit.close()`, the metrics server, and `provider.shutdown()` against one deadline. The close, the metrics server, and `provider.shutdown()` run at the same time. One failure does not cancel the others, and a slow `kit.close()` does not hold the exporter past the deadline.
 
 `kit.close()` does not stop your exporter. Use a deadline shorter than the orchestrator grace period. This entry is for a long-lived Node process. In Workers and other serverless hosts, run checks on demand and export through the host's telemetry pipeline. See [Framework guides](/guide/frameworks).
 
@@ -227,7 +232,7 @@ function integerInRange(
   min: number,
   max: number,
 ) {
-  const parsed = value === undefined ? fallback : Number(value);
+  const parsed = value === undefined || value === "" ? fallback : Number(value);
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new Error(`Invalid ${name}`);
   return parsed;
 }
@@ -258,7 +263,9 @@ const hostname = process.env.METRICS_HOST ?? "0.0.0.0";
 
 kit.start();
 const server = await startPrometheusServer(telemetry.register, port, hostname);
-console.info(`Prometheus metrics on http://${hostname}:${port}/metrics`);
+const address = server.address();
+const boundPort = address !== null && typeof address === "object" ? address.port : port;
+console.info(`Prometheus metrics on http://${hostname}:${boundPort}/metrics`);
 
 let pending: Promise<void> | undefined;
 function shutdown() {
