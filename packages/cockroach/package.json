@@ -54,11 +54,10 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
-    "@typescript/native-preview": "catalog:",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "pg": "8.23.0",
-    "typescript": "catalog:",
+    "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {

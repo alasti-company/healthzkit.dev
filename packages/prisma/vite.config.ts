@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   pack: {
     dts: {
-      generator: "tsgo",
+      generator: "tsc",
     },
     exports: true,
     sourcemap: false,

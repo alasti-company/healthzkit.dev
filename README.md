@@ -88,7 +88,7 @@ See [`apps/example-node`](./apps/example-node) for a long-lived Node.js + Hono +
 
 ## Development
 
-Requires [Node.js](https://nodejs.org/) ≥ 22.12 and [pnpm](https://pnpm.io/) (see `packageManager` in `package.json`). Commands use the [Vite+](https://viteplus.dev/) `vp` CLI. Published packages declare `engines.node` ≥ 22.12.
+Development and tests need Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (`devEngines` in `package.json`) and [pnpm](https://pnpm.io/) (`packageManager`). Commands use the [Vite+](https://viteplus.dev/) `vp` CLI. Published packages still declare `engines.node` ≥ 22.12.
 
 Install dependencies:
 
