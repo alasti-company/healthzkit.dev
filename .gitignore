@@ -27,3 +27,6 @@ dist-ssr
 .claude/worktrees/
 
 .pnpm-store/
+
+# Package declaration emit follows test imports and writes this beside the helper.
+tools/shared/test-support/*.d.ts
