@@ -50,10 +50,9 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
-    "typescript": "catalog:",
+    "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "engines": {

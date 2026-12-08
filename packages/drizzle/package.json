@@ -53,11 +53,10 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "bumpp": "catalog:",
     "drizzle-orm": "0.45.2",
     "healthzkit": "workspace:*",
-    "typescript": "catalog:",
+    "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {

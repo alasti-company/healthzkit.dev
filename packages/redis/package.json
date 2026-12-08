@@ -54,13 +54,12 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "@upstash/redis": "^1.41.0",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "ioredis": "^6.0.0",
     "redis": "^6.3.1",
-    "typescript": "catalog:",
+    "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {

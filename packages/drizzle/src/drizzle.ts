@@ -20,7 +20,7 @@ async function runHealthQuery(
       return;
     }
     case "mysql": {
-      await (db as MySqlDatabase<never, never>).execute(query);
+      await (db as unknown as MySqlDatabase<never, never>).execute(query);
       return;
     }
     case "sqlite": {

@@ -52,12 +52,11 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "@valkey/valkey-glide": "^2.5.3",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "iovalkey": "^0.4.0",
-    "typescript": "catalog:",
+    "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
