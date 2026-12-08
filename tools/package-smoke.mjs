@@ -38,8 +38,11 @@ try {
       dependencies[name] = installed.version;
     }
   }
+  // Declaration emit uses the TypeScript 7.1 beta. The packed consumer
+  // typechecks with the catalog compiler, which the Prisma package keeps,
+  // because @prisma/client's peer range does not accept that prerelease.
   const typescript = await manifest(
-    join(root, "packages/healthzkit/node_modules/typescript/package.json"),
+    join(root, "packages/prisma/node_modules/typescript/package.json"),
   );
   dependencies.typescript = typescript.version;
   await writeFile(
