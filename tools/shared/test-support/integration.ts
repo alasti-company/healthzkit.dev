@@ -50,7 +50,11 @@ export function readinessKit(adapter: HealthAdapter) {
 
 export async function closeTwice(kit: { close(): Promise<void> }): Promise<void> {
   const closing = kit.close();
-  if (kit.close() !== closing) throw new Error("a second kit.close() started another shutdown");
+  const again = kit.close();
+  if (again !== closing) {
+    await Promise.allSettled([closing, again]);
+    throw new Error("a second kit.close() started another shutdown");
+  }
   await closing;
 }
 
