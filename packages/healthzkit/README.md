@@ -167,6 +167,8 @@ const result = await kit.checkLiveness(); // HealthResponse, not an HTTP respons
 console.info(result.status);
 ```
 
+For Prometheus and OpenTelemetry, record these events in your process. The recipe is the [observability guide](https://healthzkit.dev/guide/observability), and the runnable module is [`apps/example-telemetry`](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-telemetry). Count duration, executions, and failures from `onCheckComplete`, and status transitions from `onStatusChange`. Use the check name, status, and source as labels. Leave error text and adapter metadata off those labels. Cached reads, including stale-cache failures, do not emit these hooks; read `cachedAt` on the structured result. Start the exporter with the process and shut it down inside the same deadline as `kit.close()`. Keep `@prometheus-io/client`, `prom-client`, and `@opentelemetry/*` in your application.
+
 Both hooks receive the check `name`, configured probe `type` array, effective
 `status` (after `treatAs`), execution `duration` in milliseconds, completion
 `timestamp` (ISO), `result` (`CheckResult`), and `source`:

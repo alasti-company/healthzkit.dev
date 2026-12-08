@@ -56,6 +56,7 @@
           "guide/integrate-healthzkit",
           "guide/checks-and-adapters",
           "guide/scheduling",
+          "guide/observability",
           "guide/frameworks",
           "guide/responses-and-http"
         ]

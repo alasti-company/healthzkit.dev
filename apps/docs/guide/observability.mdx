@@ -1,0 +1,289 @@
+---
+title: Prometheus and OpenTelemetry
+description: Record health check duration, executions, failures, and status changes with a Prometheus client and an OpenTelemetry meter.
+---
+
+Record each health check execution from your process. healthzkit exposes `onCheckComplete` and `onStatusChange` and leaves the telemetry SDK in your application. The recipe below uses `@prometheus-io/client`, the maintained Prometheus client (`prom-client` is the previous package name), and an OpenTelemetry meter from `@opentelemetry/sdk-metrics`.
+
+Install both clients when you want both signals:
+
+<CodeGroup>
+```bash pnpm
+pnpm add @prometheus-io/client @opentelemetry/api @opentelemetry/sdk-metrics
+```
+
+```bash npm
+npm install @prometheus-io/client @opentelemetry/api @opentelemetry/sdk-metrics
+```
+
+</CodeGroup>
+
+Save the module below as `telemetry.ts`. It is the runnable source in [`apps/example-telemetry`](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-telemetry). `vp run test:docs` checks this page against that file and runs the example tests, so a hook-API change fails the recipe.
+
+```ts telemetry.ts
+import { createServer, type Server } from "node:http";
+import type { Meter } from "@opentelemetry/api";
+import {
+  ConsoleMetricExporter,
+  MeterProvider,
+  PeriodicExportingMetricReader,
+  type PushMetricExporter,
+} from "@opentelemetry/sdk-metrics";
+import { Counter, Histogram, Registry } from "@prometheus-io/client";
+import type { CheckCompleteEvent, ObservabilityHooks, StatusChangeEvent } from "healthzkit";
+
+const labelNames = ["name", "status", "source"] as const;
+type HealthLabel = (typeof labelNames)[number];
+
+export interface HealthTelemetry {
+  register: Registry;
+  meter: Meter;
+  provider: MeterProvider;
+  reader: PeriodicExportingMetricReader;
+  hooks: ObservabilityHooks;
+}
+
+function labels(event: CheckCompleteEvent): Record<HealthLabel, string> {
+  return { name: event.name, status: event.status, source: event.source };
+}
+
+/**
+ * Record executions on a Prometheus registry and an OpenTelemetry meter.
+ * Pass an exporter when the process already has one; otherwise metrics are written to the console once a minute.
+ */
+export function createHealthTelemetry(options?: {
+  register?: Registry;
+  exporter?: PushMetricExporter;
+  exportIntervalMillis?: number;
+}): HealthTelemetry {
+  const register = options?.register ?? new Registry();
+  const duration = new Histogram<HealthLabel>({
+    name: "healthzkit_check_duration_seconds",
+    help: "Health check execution duration in seconds",
+    labelNames: [...labelNames],
+    registers: [register],
+  });
+  const executions = new Counter<HealthLabel>({
+    name: "healthzkit_check_executions_total",
+    help: "Health check executions",
+    labelNames: [...labelNames],
+    registers: [register],
+  });
+  const failures = new Counter<HealthLabel>({
+    name: "healthzkit_check_failures_total",
+    help: "Health check executions whose effective status is fail",
+    labelNames: [...labelNames],
+    registers: [register],
+  });
+  const transitions = new Counter<HealthLabel>({
+    name: "healthzkit_check_status_changes_total",
+    help: "Per-check effective status transitions after the first observation",
+    labelNames: [...labelNames],
+    registers: [register],
+  });
+
+  const exporter = options?.exporter ?? new ConsoleMetricExporter();
+  const reader = new PeriodicExportingMetricReader({
+    exporter,
+    exportIntervalMillis: options?.exportIntervalMillis ?? 60_000,
+  });
+  const provider = new MeterProvider({ readers: [reader] });
+  const meter = provider.getMeter("healthzkit");
+  const otelDuration = meter.createHistogram("healthzkit.check.duration", {
+    description: "Health check execution duration",
+    unit: "ms",
+  });
+  const otelExecutions = meter.createCounter("healthzkit.check.executions", {
+    description: "Health check executions",
+  });
+  const otelFailures = meter.createCounter("healthzkit.check.failures", {
+    description: "Health check executions whose effective status is fail",
+  });
+  const otelTransitions = meter.createCounter("healthzkit.check.status_changes", {
+    description: "Per-check effective status transitions after the first observation",
+  });
+
+  const hooks: ObservabilityHooks = {
+    onCheckComplete(event: CheckCompleteEvent) {
+      const values = labels(event);
+      duration.observe(values, event.duration / 1000);
+      executions.inc(values);
+      otelDuration.record(event.duration, values);
+      otelExecutions.add(1, values);
+      if (event.status === "fail") {
+        failures.inc(values);
+        otelFailures.add(1, values);
+      }
+    },
+    onStatusChange(event: StatusChangeEvent) {
+      const values = labels(event);
+      transitions.inc(values);
+      otelTransitions.add(1, values);
+    },
+  };
+
+  return { register, meter, provider, reader, hooks };
+}
+
+export function startPrometheusServer(
+  register: Registry,
+  port = 9464,
+  hostname = "127.0.0.1",
+): Promise<Server> {
+  const server = createServer((request, response) => {
+    if (request.url?.split("?")[0] !== "/metrics") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    void register
+      .metrics()
+      .then((body) => {
+        if (response.writableEnded) return;
+        response.writeHead(200, { "content-type": register.contentType });
+        response.end(body);
+      })
+      .catch(() => {
+        if (response.writableEnded) return;
+        response.writeHead(500);
+        response.end();
+      });
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, hostname, () => resolve(server));
+  });
+}
+
+export function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+}
+
+/** Run shutdown tasks together and reject when `deadlineMs` elapses. */
+export async function shutdownWithin(
+  deadlineMs: number,
+  tasks: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  if (!Number.isInteger(deadlineMs) || deadlineMs < 1) {
+    throw new RangeError("deadlineMs must be an integer of at least 1");
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Shutdown deadline exceeded")), deadlineMs);
+  });
+  try {
+    await Promise.race([Promise.all(tasks.map((task) => task())), deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+```
+
+## What each hook records
+
+`onCheckComplete` runs once per execution:
+
+- `healthzkit_check_duration_seconds` / `healthzkit.check.duration` records `duration`. Prometheus stores seconds. OpenTelemetry stores milliseconds.
+- `healthzkit_check_executions_total` / `healthzkit.check.executions` counts every execution.
+- `healthzkit_check_failures_total` / `healthzkit.check.failures` counts executions whose effective status is `fail`.
+
+`onStatusChange` runs when a check's effective status changes. The first observation sets the baseline and does not call the hook. `healthzkit_check_status_changes_total` / `healthzkit.check.status_changes` uses the new status. `previousStatus` stays on the event for logs and stays off the metric labels.
+
+`onFail.treatAs` is already applied when the hook runs. A failure remapped to `degraded` counts as an execution and, after the baseline, as a transition. The failure counter stays unchanged.
+
+Labels are the check `name`, effective `status` (`ok`, `degraded`, or `fail`), and `source` (`on-demand` or `scheduled`). Leave error messages and adapter metadata off the labels. Hook payloads still carry those diagnostics. Treat them as internal, the same way [structured results](/guide/responses-and-http) do. Record the instruments in the callback and return immediately. healthzkit ignores a thrown error or a rejected promise, so keep the callback free of work that can fail the process. The meter provider exports on its interval.
+
+Concurrent callers share one execution and one event. The `source` is the source of the run that started the work.
+
+## Cached reads and staleness
+
+A cached read does not run the adapter again. That read does not call `onCheckComplete` or `onStatusChange`, including when the cached result is stale and the check fails. Call `checkLiveness()`, `checkReadiness()`, or `checkStartup()` and read that check's `cachedAt`. `cachedAt` is the ISO time of the cached execution. A stale cached success comes back as `status: "fail"` with `cachedAt` still set, and the failure counter stays at its previous value.
+
+The staleness window is `intervalMs + jitterMs + timeout`. See [Scheduling](/guide/scheduling).
+
+## Start and shut down
+
+Save this as the process entry. It starts the Prometheus server and the meter provider with the process. On `SIGTERM` or `SIGINT` it calls `kit.beginDrain()`, then runs `kit.close()`, the metrics server, and `provider.shutdown()` against one deadline.
+
+`kit.close()` does not stop your exporter. Use a deadline shorter than the orchestrator grace period. This entry is for a long-lived Node process. In Workers and other serverless hosts, run checks on demand and export through the host's telemetry pipeline. See [Framework guides](/guide/frameworks).
+
+`ConsoleMetricExporter` prints metrics on the export interval and on shutdown. Pass an OTLP `PushMetricExporter` as `exporter` when you have a collector. `METRICS_HOST` defaults to `0.0.0.0`, `METRICS_PORT` to `9464`, and `SHUTDOWN_DEADLINE_MS` to `10000`.
+
+```ts index.ts
+import { createHealthKit } from "healthzkit";
+import {
+  closeServer,
+  createHealthTelemetry,
+  shutdownWithin,
+  startPrometheusServer,
+} from "./telemetry.ts";
+
+function integerInRange(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+  min: number,
+  max: number,
+) {
+  const parsed = value === undefined ? fallback : Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new Error(`Invalid ${name}`);
+  return parsed;
+}
+
+const telemetry = createHealthTelemetry();
+const kit = createHealthKit({
+  output: { exposeError: false, exposeMetadata: false },
+  checks: [
+    {
+      name: "process",
+      type: ["liveness", "readiness", "startup"],
+      adapter: { check: async () => ({ status: "ok" }) },
+      schedule: { intervalMs: 10_000 },
+    },
+  ],
+  hooks: telemetry.hooks,
+});
+
+const port = integerInRange(process.env.METRICS_PORT, 9464, "METRICS_PORT", 0, 65535);
+const deadlineMs = integerInRange(
+  process.env.SHUTDOWN_DEADLINE_MS,
+  10_000,
+  "SHUTDOWN_DEADLINE_MS",
+  1,
+  2_147_483_647,
+);
+const hostname = process.env.METRICS_HOST ?? "0.0.0.0";
+
+kit.start();
+const server = await startPrometheusServer(telemetry.register, port, hostname);
+console.info(`Prometheus metrics on http://${hostname}:${port}/metrics`);
+
+let pending: Promise<void> | undefined;
+function shutdown() {
+  if (pending) return pending;
+  kit.beginDrain();
+  pending = shutdownWithin(deadlineMs, [
+    () => kit.close(),
+    () => closeServer(server),
+    () => telemetry.provider.shutdown(),
+  ]).catch((error: unknown) => {
+    console.error(
+      error instanceof Error && error.message === "Shutdown deadline exceeded"
+        ? "Shutdown deadline exceeded"
+        : "Shutdown failed",
+    );
+    process.exit(1);
+  });
+  return pending;
+}
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    void shutdown();
+  });
+}
+```
+
+Run it from the repository with `vp run --filter @healthzkit/example-telemetry start`, then scrape `http://127.0.0.1:9464/metrics`.
