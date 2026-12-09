@@ -70,8 +70,9 @@ export function mongooseAdapter(options: MongooseAdapterOptions): HealthAdapter 
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
+          context?.signal.throwIfAborted();
           const conn = await getConnection();
           const start = Date.now();
 
@@ -79,7 +80,11 @@ export function mongooseAdapter(options: MongooseAdapterOptions): HealthAdapter 
           if (!db) {
             throw new Error("mongoose adapter: database unavailable");
           }
-          await db.admin().command({ ping: 1 });
+          context?.signal.throwIfAborted();
+          await (context?.signal
+            ? db.admin().command({ ping: 1 }, { signal: context.signal })
+            : db.admin().command({ ping: 1 }));
+          context?.signal.throwIfAborted();
 
           const latencyMs = Date.now() - start;
 
@@ -88,10 +93,11 @@ export function mongooseAdapter(options: MongooseAdapterOptions): HealthAdapter 
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;
+          context?.signal.throwIfAborted();
 
           return buildResult(latencyMs, metadata);
         } catch (error) {
-          return buildErrorResult(error);
+          return buildErrorResult(context?.signal.aborted ? context.signal.reason : error);
         }
       },
     },

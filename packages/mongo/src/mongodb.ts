@@ -90,12 +90,17 @@ export function mongodbAdapter(options: MongoDbAdapterOptions): MongoDbAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
+          context?.signal.throwIfAborted();
           const client = await getClient();
           const start = Date.now();
 
-          await client.db("admin").command({ ping: 1 });
+          context?.signal.throwIfAborted();
+          await (context?.signal
+            ? client.db("admin").command({ ping: 1 }, { signal: context.signal })
+            : client.db("admin").command({ ping: 1 }));
+          context?.signal.throwIfAborted();
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
@@ -103,10 +108,11 @@ export function mongodbAdapter(options: MongoDbAdapterOptions): MongoDbAdapter {
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;
+          context?.signal.throwIfAborted();
 
           return buildResult(latencyMs, metadata);
         } catch (error) {
-          return buildErrorResult(error);
+          return buildErrorResult(context?.signal.aborted ? context.signal.reason : error);
         }
       },
 

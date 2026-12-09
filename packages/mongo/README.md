@@ -37,7 +37,7 @@ Pass either `connectionString` or an existing client/connection (not both).
 
 **Peer:** `mongodb` ≥ 6 or ≥ 7.
 
-Each check runs `client.db("admin").command({ ping: 1 })` and records round-trip latency.
+Each check runs `client.db("admin").command({ ping: 1 })` and records round-trip latency. It forwards `CheckContext.signal` as the command `signal`. MongoDB 6.13 and later abort that ping. Earlier 6.x drivers ignore the option. An abort during socket I/O closes the connection used by the ping. The client stays open, and other pooled work continues.
 
 ### Connection string
 
@@ -89,7 +89,7 @@ const adapter = mongodbAdapter({
 
 **Peer:** `mongoose` ≥ 8 or ≥ 9.
 
-Each check runs `db.admin().command({ ping: 1 })` on the resolved connection. Works with a **`Mongoose`** instance (`conn.connection.db`) or a mongoose **`Connection`** (`conn.db`).
+Each check runs `db.admin().command({ ping: 1 })` on the resolved connection and forwards `CheckContext.signal` the same way as `mongodbAdapter`. Works with a **`Mongoose`** instance (`conn.connection.db`) or a mongoose **`Connection`** (`conn.db`).
 
 ### Connection string
 
