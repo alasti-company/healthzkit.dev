@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import postgres from "postgres";
 import { describe, expect, it } from "vite-plus/test";
 import {
   assertDisposed,
@@ -12,6 +13,7 @@ import {
   waitFor,
 } from "../../../tools/shared/test-support/integration.ts";
 import { pgAdapter } from "../src/pg.ts";
+import { postgresJsAdapter } from "../src/postgres.ts";
 
 const integration = process.env.HEALTHZKIT_INTEGRATION === "1";
 
@@ -153,6 +155,130 @@ describe.skipIf(!integration)("pg real-service integration", () => {
         expect(result.error).toBeTruthy();
         expect(socketsTo(port)).toBe(0);
       }
+      expect(await backends(observer, name)).toEqual([]);
+      await closeTwice(kit);
+      assertDisposed(await adapter.check());
+      expect(socketsTo(port)).toBe(0);
+      await expectNoReconnect(port, 400);
+      expect(await backends(observer, name)).toEqual([]);
+    } finally {
+      await kit.close();
+      await observer.end();
+    }
+  }, 15_000);
+});
+
+function postgresJsUrl(name: string): string {
+  const url = new URL(serviceUrl("POSTGRES"));
+  url.searchParams.set("application_name", name);
+  url.searchParams.set("connect_timeout", "1");
+  url.searchParams.set("statement_timeout", "1000");
+  return url.toString();
+}
+
+describe.skipIf(!integration)("postgres.js real-service integration", () => {
+  it("reuses a supplied client, reports a SQL error, and leaves the client open after kit close", async () => {
+    const sql = postgres(serviceUrl("POSTGRES"), { max: 1, connect_timeout: 1 });
+    const adapter = postgresJsAdapter({ client: sql });
+    const kit = readinessKit(adapter);
+    try {
+      for (let index = 0; index < 10; index++) {
+        expect((await adapter.check()).status).toBe("ok");
+      }
+      const failing = postgresJsAdapter({
+        client: sql,
+        query: "SELECT healthzkit_missing_column",
+      });
+      expect((await failing.check()).status).toBe("fail");
+      expect((await adapter.check()).status).toBe("ok");
+      await closeTwice(kit);
+      expect(await sql`SELECT 1`).toHaveLength(1);
+      assertDisposed(await adapter.check());
+      expect(await sql`SELECT 1`).toHaveLength(1);
+    } finally {
+      await kit.close();
+      await sql.end({ timeout: 1 });
+    }
+  }, 15_000);
+
+  it("keeps an owned client usable after a SQL error and closes it on kit close", async () => {
+    const observer = new Pool({
+      connectionString: serviceUrl("POSTGRES"),
+      max: 1,
+      connectionTimeoutMillis: 1_000,
+    });
+    const successName = marker("hz-pjs-owned");
+    const failureName = marker("hz-pjs-fail");
+    const success = postgresJsAdapter({ connectionString: postgresJsUrl(successName) });
+    const failure = postgresJsAdapter({
+      connectionString: postgresJsUrl(failureName),
+      query: "SELECT healthzkit_missing_column",
+    });
+    const successKit = readinessKit(success);
+    const failureKit = readinessKit(failure);
+    try {
+      expect((await success.check()).status).toBe("ok");
+      expect((await success.check()).status).toBe("ok");
+      expect(await backends(observer, successName)).toEqual([{ state: "idle" }]);
+
+      expect((await failure.check()).status).toBe("fail");
+      expect((await failure.check()).status).toBe("fail");
+      expect(await backends(observer, failureName)).toEqual([{ state: "idle" }]);
+
+      await closeTwice(successKit);
+      await closeTwice(failureKit);
+      await waitFor(async () => (await backends(observer, successName)).length === 0);
+      await waitFor(async () => (await backends(observer, failureName)).length === 0);
+      assertDisposed(await success.check());
+      assertDisposed(await failure.check());
+      expect(await backends(observer, successName)).toEqual([]);
+      expect(await backends(observer, failureName)).toEqual([]);
+    } finally {
+      await successKit.close();
+      await failureKit.close();
+      await observer.end();
+    }
+  }, 15_000);
+
+  it("reports a refused connection and leaves a supplied client for the caller to end", async () => {
+    const port = await refusedPort();
+    const sql = postgres(`postgres://healthzkit:healthzkit@127.0.0.1:${port}/healthzkit`, {
+      max: 1,
+      connect_timeout: 1,
+    });
+    const adapter = postgresJsAdapter({ client: sql });
+    const kit = readinessKit(adapter);
+    try {
+      for (let index = 0; index < 3; index++) {
+        const result = await adapter.check();
+        expect(result.status).toBe("fail");
+        expect(result.error).toBeTruthy();
+      }
+      await closeTwice(kit);
+      assertDisposed(await adapter.check());
+    } finally {
+      await kit.close();
+      await sql.end({ timeout: 1 });
+    }
+  }, 15_000);
+
+  it("does not keep an owned client after a refused connection", async () => {
+    const port = await refusedPort();
+    const name = marker("hz-pjs-refused");
+    const adapter = postgresJsAdapter({
+      connectionString: `postgres://healthzkit:healthzkit@127.0.0.1:${port}/healthzkit?application_name=${name}&connect_timeout=1&statement_timeout=1000`,
+    });
+    const kit = readinessKit(adapter);
+    const observer = new Pool({
+      connectionString: serviceUrl("POSTGRES"),
+      max: 1,
+      connectionTimeoutMillis: 1_000,
+    });
+    try {
+      const result = await adapter.check();
+      expect(result.status).toBe("fail");
+      expect(result.error).toBeTruthy();
+      expect(socketsTo(port)).toBe(0);
       expect(await backends(observer, name)).toEqual([]);
       await closeTwice(kit);
       assertDisposed(await adapter.check());

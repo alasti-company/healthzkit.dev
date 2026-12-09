@@ -34,8 +34,38 @@ export type NodeRedisAdapterOptions =
   | NodeRedisAdapterOptionsWithClient
   | NodeRedisAdapterOptionsWithConnectionString;
 
+type ForceClosable = {
+  destroy?: () => void;
+  disconnect?: () => unknown;
+};
+
+const closingClients = new WeakMap<object, Promise<void>>();
+
+// Redis 6 destroy() is the hard close. Redis 4 has no destroy(); disconnect()
+// returns a promise, clears the open flag, and stops the reconnect loop.
+// One shared promise lets the pre-wait call and cleanup observe the same close.
+function forceClose(client: ForceClosable): Promise<void> {
+  const existing = closingClients.get(client);
+  if (existing) return existing;
+  const closed = (async () => {
+    try {
+      if (typeof client.destroy === "function") {
+        client.destroy();
+        return;
+      }
+      await client.disconnect?.();
+    } catch {
+      // Already closed.
+    }
+  })();
+  closingClients.set(client, closed);
+  return closed;
+}
+
 export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapter {
   let internalClient: ReturnType<(typeof import("redis"))["createClient"]> | null = null;
+  let connectInFlight = false;
+  let shuttingDown = false;
 
   let ownedInit: ReturnType<typeof resolveClient> | undefined;
   function getClient(): ReturnType<typeof resolveClient> {
@@ -50,14 +80,31 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
     if ("connectionString" in options && options.connectionString) {
       if (!internalClient) {
         const { createClient } = await import("redis");
+        if (shuttingDown) throw new Error("Adapter is disposed");
         const client = createClient({
           url: options.connectionString,
           ...options.redisOptions,
         });
+        // Connection failures are check results. node-redis throws if this
+        // event has no listener, including while a refused connect is retrying.
+        // The listener does not end the client's reconnect strategy.
+        client.on("error", () => {});
 
         internalClient = client;
+        if (shuttingDown) {
+          void forceClose(client);
+          throw new Error("Adapter is disposed");
+        }
       }
-      if (!internalClient.isOpen) await internalClient.connect();
+      if (!internalClient.isOpen) {
+        connectInFlight = true;
+        try {
+          await internalClient.connect();
+        } finally {
+          connectInFlight = false;
+        }
+      }
+      if (shuttingDown) throw new Error("Adapter is disposed");
 
       return internalClient;
     }
@@ -71,7 +118,7 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
     throw new Error("nodeRedisAdapter: provide a non-empty connectionString or a client");
   }
 
-  return withDisposal(
+  const adapter = withDisposal(
     {
       async check(): Promise<AdapterResult> {
         try {
@@ -94,7 +141,37 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
       },
     },
     async () => {
-      if (internalClient?.isOpen) await internalClient.quit();
+      const client = internalClient;
+      if (!client) return;
+      // quit() needs a ready socket. A refused connect stays open while it retries,
+      // and QUIT would leave that retry loop running.
+      if (client.isReady) {
+        try {
+          await client.quit();
+          return;
+        } catch {
+          // The socket can drop between the ready check and QUIT.
+        }
+      }
+      await forceClose(client);
     },
   );
+
+  // withDisposal runs cleanup only after the in-flight check settles. connect()
+  // stays pending while node-redis retries, so close has to stop that client
+  // before waiting or kit.close() never reaches cleanup. Waiting for disconnect()
+  // here can deadlock that wait; cleanup awaits the same promise.
+  const finish = adapter.dispose.bind(adapter);
+  let closingDispose: Promise<void> | undefined;
+  adapter.dispose = () => {
+    shuttingDown = true;
+    closingDispose ??= (() => {
+      const client = internalClient;
+      const urgent = client && connectInFlight && !client.isReady ? forceClose(client) : undefined;
+      const finished = finish();
+      return urgent ? Promise.all([finished, urgent]).then(() => undefined) : finished;
+    })();
+    return closingDispose;
+  };
+  return adapter;
 }
