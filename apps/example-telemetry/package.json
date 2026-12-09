@@ -1,0 +1,22 @@
+{
+  "name": "@healthzkit/example-telemetry",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "vpx src/index.ts",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@prometheus-io/client": "^0.16.1",
+    "healthzkit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24 || >=26"
+  }
+}

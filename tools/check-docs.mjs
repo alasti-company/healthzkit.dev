@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -104,3 +104,42 @@ console.log("Integration recipe: types, probes, failures, redaction, and ownersh
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }
+
+for (const name of await readdir(join(root, "packages"))) {
+  const manifest = JSON.parse(await readFile(join(root, "packages", name, "package.json"), "utf8"));
+  for (const field of [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+  ]) {
+    for (const dependency of Object.keys(manifest[field] ?? {})) {
+      const banned =
+        dependency === "prom-client" ||
+        dependency.startsWith("@opentelemetry/") ||
+        dependency.startsWith("@prometheus-io/");
+      assert.equal(banned, false, `${name} ${field} must not depend on ${dependency}`);
+    }
+  }
+}
+
+const observability = await readFile(join(docs, "guide/observability.mdx"), "utf8");
+for (const [, path] of observability.matchAll(/\]\(\/([^\s)#]+)(?:#[^)]*)?\)/g)) {
+  await access(join(docs, `${path}.mdx`));
+}
+for (const [label, sourcePath] of [
+  ["telemetry.ts", join(root, "apps/example-telemetry/src/telemetry.ts")],
+  ["index.ts", join(root, "apps/example-telemetry/src/index.ts")],
+]) {
+  const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const fences = [
+    ...observability.matchAll(new RegExp(`^\`\`\`ts ${escapedLabel}\\n([\\s\\S]*?)^\`\`\``, "gm")),
+  ];
+  assert.equal(fences.length, 1, `Expected one ${label} example`);
+  assert.equal(
+    fences[0][1],
+    await readFile(sourcePath, "utf8"),
+    `${label} drifted from the example`,
+  );
+}
+run("vp", ["run", "--filter", "@healthzkit/example-telemetry", "test"]);
