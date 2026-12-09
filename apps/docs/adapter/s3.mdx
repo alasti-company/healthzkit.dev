@@ -1,6 +1,6 @@
 ---
 title: S3 adapter
-description: Use @healthzkit/s3 adapters for AWS SDK v2 and v3 S3 clients—ListBuckets probes, bucket count and latency metadata, client options, and Healthzkit readiness examples for Amazon S3.
+description: Check Amazon S3 with @healthzkit/s3 for AWS SDK v2 and v3. ListBuckets checks, bucket count, and latency metadata.
 ---
 
 The **`@healthzkit/s3`** package provides [`HealthAdapter`](/guide/checks-and-adapters) helpers for AWS SDK v2 **[`aws-sdk`](https://github.com/aws/aws-sdk-js)** and v3 **[`@aws-sdk/client-s3`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/)**. Successful checks call **`ListBuckets`** and return **`ok`** with `metadata.latencyMs`, `metadata.bucketCount`, plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.

@@ -1,6 +1,6 @@
 ---
 title: Valkey adapter
-description: Use @healthzkit/valkey adapters for iovalkey and Valkey GLIDE—ping-based readiness checks, latency metadata, connection-string parsing, and Healthzkit registration examples.
+description: Check Valkey with @healthzkit/valkey for iovalkey and Valkey GLIDE. Ping checks, latency, and connection-string parsing.
 ---
 
 The **`@healthzkit/valkey`** package ships ready-made [`HealthAdapter`](/guide/checks-and-adapters) implementations for common [Valkey](https://valkey.io/) Node.js clients. Each adapter measures round-trip latency, returns **`ok`** with `metadata.latencyMs` (and any extra fields from an optional hook), or **`fail`** with the caught error.

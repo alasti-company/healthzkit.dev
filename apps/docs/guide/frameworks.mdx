@@ -1,6 +1,6 @@
 ---
 title: Framework guides
-description: Wire healthzkit into Elysia, Express, Fastify, Hono, Next.js, and Node http with startup, liveness, and readiness routes, filtered output, and runtime-appropriate shutdown.
+description: Wire healthzkit into Elysia, Express, Fastify, Hono, Next.js, and Node http with startup, liveness, readiness, and shutdown.
 ---
 
 Mount healthzkit on your HTTP framework. Fetch-based frameworks can return `createFetchHandler` or `toFetchResponse`. Express, Fastify, and Node `http` copy `status`, `headers`, and `body` onto the native response. Copy every header, including `Cache-Control` and `Allow`.

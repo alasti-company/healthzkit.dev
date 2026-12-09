@@ -1,6 +1,6 @@
 ---
 title: RabbitMQ adapter
-description: Use @healthzkit/rabbitmq adapters for amqplib and amqp-connection-manager—latency metadata, optional hooks, install steps, and Healthzkit readiness check examples.
+description: Check RabbitMQ with @healthzkit/rabbitmq for amqplib and amqp-connection-manager. Latency metadata and optional hooks.
 ---
 
 The **`@healthzkit/rabbitmq`** package ships ready-made [`HealthAdapter`](/guide/checks-and-adapters) implementations for common AMQP clients. Each adapter measures round-trip latency, returns **`ok`** with `metadata.latencyMs` (and any extra fields from an optional hook), or **`fail`** with the caught error.

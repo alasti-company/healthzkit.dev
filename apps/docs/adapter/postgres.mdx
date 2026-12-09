@@ -1,6 +1,6 @@
 ---
 title: Postgres adapter
-description: Use @healthzkit/postgres adapters for pg and Postgres.js—SQL probes, latency metadata, pool and connection options, and Healthzkit readiness check examples for your databases.
+description: Check Postgres with @healthzkit/postgres for pg and Postgres.js. SQL checks, latency metadata, and pool and connection options.
 ---
 
 The **`@healthzkit/postgres`** package provides [`HealthAdapter`](/guide/checks-and-adapters) helpers for **`pg`** (node-postgres) and **`postgres`** (Postgres.js). Successful checks return **`ok`** with `metadata.latencyMs` plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.

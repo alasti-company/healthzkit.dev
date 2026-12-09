@@ -1,6 +1,6 @@
 ---
 title: MySQL adapter
-description: Use @healthzkit/mysql adapters for mysql and mysql2—SELECT probes, latency metadata, connection options, and Healthzkit examples that register MySQL readiness checks in Node.js.
+description: Check MySQL with @healthzkit/mysql for mysql and mysql2. SELECT checks, latency metadata, and connection options.
 ---
 
 The **`@healthzkit/mysql`** package provides [`HealthAdapter`](/guide/checks-and-adapters) helpers for **`mysql`** (callback driver) and **`mysql2`** (promise API). Successful checks run a lightweight SQL probe (default **`SELECT 1`**) and return **`ok`** with `metadata.latencyMs` plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.
