@@ -100,7 +100,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'",
+          'curl -fsS ''http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'' | grep -Eq ''"timed_out"[[:space:]]*:[[:space:]]*false''',
         ]
       interval: 5s
       timeout: 10s
