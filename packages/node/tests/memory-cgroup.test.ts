@@ -26,10 +26,15 @@ async function createFixture(files: Record<string, string | null>): Promise<Cgro
   tempDirs.push(root);
   const cgroupRoot = join(root, "cgroup");
   const procCgroupPath = join(root, "proc-cgroup");
+  const procMountInfoPath = join(root, "proc-mountinfo");
   await mkdir(cgroupRoot, { recursive: true });
   for (const [relativePath, content] of Object.entries(files)) {
     const target =
-      relativePath === "proc/self/cgroup" ? procCgroupPath : join(cgroupRoot, relativePath);
+      relativePath === "proc/self/cgroup"
+        ? procCgroupPath
+        : relativePath === "proc/self/mountinfo"
+          ? procMountInfoPath
+          : join(cgroupRoot, relativePath);
     if (content === null) {
       await mkdir(target, { recursive: true });
     } else {
@@ -37,7 +42,7 @@ async function createFixture(files: Record<string, string | null>): Promise<Cgro
       await writeFile(target, content, "utf8");
     }
   }
-  const paths = { cgroupRoot, procCgroupPath };
+  const paths = { cgroupRoot, procCgroupPath, procMountInfoPath };
   fixturePaths.current = paths;
   return paths;
 }
@@ -218,6 +223,98 @@ describe("memory cgroup limit", () => {
       expect(String(result.error)).toContain("Unable to read container cgroup memory limit");
     },
   );
+
+  it("translates subtree mount roots from /proc/self/mountinfo in cgroup v2 and v1", async () => {
+    await createFixture({
+      "proc/self/cgroup": "0::/kubepods/pod123/container1\n",
+      "proc/self/mountinfo":
+        "29 22 0:26 /kubepods/pod123 /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n",
+      "memory.max": "max\n",
+      "container1/memory.max": "1024\n",
+    });
+    rss.mockReturnValue(1024);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "ok",
+      metadata: { metric: "rss", usedBytes: 1024, maxBytes: 1024, cgroupVersion: "v2" },
+    });
+
+    await createFixture({
+      "proc/self/cgroup": "0::/kubepods/pod123/container1\n",
+      "proc/self/mountinfo": "29 22 0:26 /kubepods/pod123 /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+      "memory.max": "4096\n",
+      "container1/memory.max": "1024\n",
+    });
+    rss.mockReturnValue(1025);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "fail",
+      metadata: { metric: "rss", usedBytes: 1025, maxBytes: 1024, cgroupVersion: "v2" },
+    });
+
+    await createFixture({
+      "proc/self/cgroup": "8:memory:/kubepods/pod123/container1\n",
+      "proc/self/mountinfo":
+        "35 28 0:30 /kubepods/pod123 /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n",
+      "memory/memory.limit_in_bytes": "9223372036854771712\n",
+      "memory/container1/memory.limit_in_bytes": "2048\n",
+    });
+    rss.mockReturnValue(2048);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "ok",
+      metadata: { metric: "rss", usedBytes: 2048, maxBytes: 2048, cgroupVersion: "v1" },
+    });
+
+    // Fail closed when the process cgroup lies outside the mounted subtree.
+    await createFixture({
+      "proc/self/cgroup": "0::/other/container1\n",
+      "proc/self/mountinfo": "29 22 0:26 /kubepods/pod123 /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+      "memory.max": "4096\n",
+    });
+    expect(String((await memoryAdapter({ useCgroupLimit: true }).check()).error)).toContain(
+      "Unable to read container cgroup memory limit",
+    );
+  });
+
+  it("ignores non-hierarchical cgroup v1 parent limits", async () => {
+    // Without memory.stat, stop walking ancestors when parent has memory.use_hierarchy = 0.
+    await createFixture({
+      "proc/self/cgroup": "8:memory:/parent/child\n",
+      "memory/parent/memory.use_hierarchy": "0\n",
+      "memory/parent/memory.limit_in_bytes": "1024\n",
+      "memory/parent/child/memory.limit_in_bytes": "2048\n",
+    });
+    rss.mockReturnValue(2048);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "ok",
+      metadata: { metric: "rss", usedBytes: 2048, maxBytes: 2048, cgroupVersion: "v1" },
+    });
+
+    // With memory.stat, trust the leaf's hierarchical_memory_limit without pulling in parent limits.
+    await createFixture({
+      "proc/self/cgroup": "8:memory:/parent/child\n",
+      "memory/parent/memory.use_hierarchy": "0\n",
+      "memory/parent/memory.limit_in_bytes": "1024\n",
+      "memory/parent/child/memory.limit_in_bytes": "2048\n",
+      "memory/parent/child/memory.stat": "hierarchical_memory_limit 2048\n",
+    });
+    rss.mockReturnValue(2048);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "ok",
+      metadata: { metric: "rss", usedBytes: 2048, maxBytes: 2048, cgroupVersion: "v1" },
+    });
+
+    // When parent has memory.use_hierarchy = 1 and memory.stat is absent, include parent limit.
+    await createFixture({
+      "proc/self/cgroup": "8:memory:/parent/child\n",
+      "memory/parent/memory.use_hierarchy": "1\n",
+      "memory/parent/memory.limit_in_bytes": "1024\n",
+      "memory/parent/child/memory.limit_in_bytes": "2048\n",
+    });
+    rss.mockReturnValue(1025);
+    expect(await memoryAdapter({ useCgroupLimit: true }).check()).toEqual({
+      status: "fail",
+      metadata: { metric: "rss", usedBytes: 1025, maxBytes: 1024, cgroupVersion: "v1" },
+    });
+  });
 
   it("reads root cgroup v2 or v1 limits when /proc/self/cgroup is absent", async () => {
     await createFixture({ "memory.max": "3072\n" });

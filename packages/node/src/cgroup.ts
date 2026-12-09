@@ -11,13 +11,25 @@ export type CgroupMemoryLimitResult =
 export interface CgroupPaths {
   cgroupRoot?: string;
   procCgroupPath?: string;
+  procMountInfoPath?: string;
 }
 
 const DEFAULT_CGROUP_ROOT = "/sys/fs/cgroup";
 const DEFAULT_PROC_CGROUP_PATH = "/proc/self/cgroup";
+const DEFAULT_PROC_MOUNTINFO_PATH = "/proc/self/mountinfo";
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
 type OptionalFileResult = { kind: "ok"; content: string } | { kind: "missing" } | { kind: "error" };
+
+interface MountEntry {
+  mountRoot: string;
+  mountPoint: string;
+}
+
+interface ParsedMountInfo {
+  v2?: MountEntry;
+  v1Memory?: MountEntry;
+}
 
 function isMissingError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) return false;
@@ -35,6 +47,39 @@ async function readOptionalFile(
     if (isMissingError(error)) return { kind: "missing" };
     return { kind: "error" };
   }
+}
+
+function unescapeMountField(value: string): string {
+  return value.replace(/\\([0-7]{3})/g, (_, oct: string) =>
+    String.fromCharCode(Number.parseInt(oct, 8)),
+  );
+}
+
+function parseMountInfo(content: string): ParsedMountInfo {
+  let v2: MountEntry | undefined;
+  let v1Memory: MountEntry | undefined;
+  const defaultV1MountPoint = `${DEFAULT_CGROUP_ROOT}/memory`;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const fields = line.split(" ");
+    const separator = fields.indexOf("-", 6);
+    if (separator === -1 || separator + 3 >= fields.length) continue;
+    const mountRoot = unescapeMountField(fields[3]);
+    const mountPoint = unescapeMountField(fields[4]);
+    const fsType = fields[separator + 1];
+    const superOptions = fields[separator + 3];
+    if (fsType === "cgroup2") {
+      if (!v2 || mountPoint === DEFAULT_CGROUP_ROOT) {
+        v2 = { mountRoot, mountPoint };
+      }
+    } else if (fsType === "cgroup" && superOptions.split(",").includes("memory")) {
+      if (!v1Memory || mountPoint === defaultV1MountPoint) {
+        v1Memory = { mountRoot, mountPoint };
+      }
+    }
+  }
+  return { v2, v1Memory };
 }
 
 function parseProcCgroup(content: string): { v2Path?: string; v1MemoryPath?: string } {
@@ -58,9 +103,7 @@ function parseProcCgroup(content: string): { v2Path?: string; v1MemoryPath?: str
   return { v2Path, v1MemoryPath };
 }
 
-function buildAncestorDirectories(baseRoot: string, cgroupPath?: string): string[] | null {
-  const resolvedBase = resolve(baseRoot);
-  if (!cgroupPath || cgroupPath === "/") return [resolvedBase];
+function splitCgroupSegments(cgroupPath: string): string[] | null {
   if (cgroupPath.includes("\0")) return null;
   const segments: string[] = [];
   for (const segment of cgroupPath.split("/")) {
@@ -68,6 +111,28 @@ function buildAncestorDirectories(baseRoot: string, cgroupPath?: string): string
     if (segment === "..") return null;
     segments.push(segment);
   }
+  return segments;
+}
+
+function translateCgroupPath(
+  cgroupPath: string | undefined,
+  mountRoot: string | undefined,
+): string[] | null {
+  const processSegments = cgroupPath ? splitCgroupSegments(cgroupPath) : [];
+  if (processSegments === null) return null;
+  if (!mountRoot) return processSegments;
+  const rootSegments = splitCgroupSegments(mountRoot);
+  if (rootSegments === null) return null;
+  if (processSegments.length < rootSegments.length) return null;
+  for (let i = 0; i < rootSegments.length; i++) {
+    if (processSegments[i] !== rootSegments[i]) return null;
+  }
+  return processSegments.slice(rootSegments.length);
+}
+
+function buildAncestorDirectories(baseRoot: string, segments: string[]): string[] | null {
+  const resolvedBase = resolve(baseRoot);
+  if (segments.length === 0) return [resolvedBase];
   const directories: string[] = [];
   const prefix = resolvedBase.endsWith(sep) ? resolvedBase : `${resolvedBase}${sep}`;
   for (let i = segments.length; i >= 1; i--) {
@@ -94,11 +159,14 @@ function parsePositiveInt(raw: string): ParsedByteCount {
 }
 
 async function readV2Limit(
-  cgroupRoot: string,
+  v2Root: string,
   v2Path: string | undefined,
+  mountRoot: string | undefined,
   signal?: AbortSignal,
 ): Promise<CgroupMemoryLimitResult | undefined> {
-  const directories = buildAncestorDirectories(cgroupRoot, v2Path);
+  const segments = translateCgroupPath(v2Path, mountRoot);
+  if (!segments) return { kind: "unavailable" };
+  const directories = buildAncestorDirectories(v2Root, segments);
   if (!directories) return { kind: "unavailable" };
   let sawFile = false;
   let minBytes: number | undefined;
@@ -120,45 +188,73 @@ async function readV2Limit(
 }
 
 async function readV1Limit(
-  cgroupRoot: string,
+  v1Root: string,
   v1MemoryPath: string | undefined,
+  mountRoot: string | undefined,
   signal?: AbortSignal,
 ): Promise<CgroupMemoryLimitResult> {
-  const v1Root = join(cgroupRoot, "memory");
-  const directories = buildAncestorDirectories(v1Root, v1MemoryPath);
+  const segments = translateCgroupPath(v1MemoryPath, mountRoot);
+  if (!segments) return { kind: "unavailable" };
+  const directories = buildAncestorDirectories(v1Root, segments);
   if (!directories) return { kind: "unavailable" };
-  let sawFile = false;
-  let minBytes: number | undefined;
-  let firstExistingDir: string | undefined;
-  for (const dir of directories) {
+
+  let leafIndex = -1;
+  let leafLimit: ParsedByteCount | undefined;
+  for (let i = 0; i < directories.length; i++) {
     if (signal?.aborted) return { kind: "unavailable" };
-    const file = await readOptionalFile(join(dir, "memory.limit_in_bytes"), signal);
+    const file = await readOptionalFile(join(directories[i], "memory.limit_in_bytes"), signal);
     if (file.kind === "missing") continue;
     if (file.kind === "error") return { kind: "unavailable" };
-    sawFile = true;
-    firstExistingDir ??= dir;
     const parsed = parsePositiveInt(file.content);
     if (parsed.kind === "invalid") return { kind: "unavailable" };
-    if (parsed.kind === "limit" && (minBytes === undefined || parsed.bytes < minBytes)) {
-      minBytes = parsed.bytes;
+    leafIndex = i;
+    leafLimit = parsed;
+    break;
+  }
+  if (leafIndex === -1 || !leafLimit) return { kind: "unavailable" };
+
+  let minBytes = leafLimit.kind === "limit" ? leafLimit.bytes : undefined;
+  if (signal?.aborted) return { kind: "unavailable" };
+  const stat = await readOptionalFile(join(directories[leafIndex], "memory.stat"), signal);
+  if (stat.kind === "error") return { kind: "unavailable" };
+
+  let usedStatHierarchicalLimit = false;
+  if (stat.kind === "ok") {
+    const match = /^hierarchical_memory_limit\s+(\S+)$/m.exec(stat.content);
+    if (match) {
+      const parsed = parsePositiveInt(match[1]);
+      if (parsed.kind === "invalid") return { kind: "unavailable" };
+      if (parsed.kind === "limit" && (minBytes === undefined || parsed.bytes < minBytes)) {
+        minBytes = parsed.bytes;
+      }
+      usedStatHierarchicalLimit = true;
     }
   }
-  if (!sawFile) return { kind: "unavailable" };
-  if (firstExistingDir) {
-    if (signal?.aborted) return { kind: "unavailable" };
-    const stat = await readOptionalFile(join(firstExistingDir, "memory.stat"), signal);
-    if (stat.kind === "error") return { kind: "unavailable" };
-    if (stat.kind === "ok") {
-      const match = /^hierarchical_memory_limit\s+(\S+)$/m.exec(stat.content);
-      if (match) {
-        const parsed = parsePositiveInt(match[1]);
-        if (parsed.kind === "invalid") return { kind: "unavailable" };
-        if (parsed.kind === "limit" && (minBytes === undefined || parsed.bytes < minBytes)) {
-          minBytes = parsed.bytes;
-        }
+
+  if (!usedStatHierarchicalLimit) {
+    for (let i = leafIndex + 1; i < directories.length; i++) {
+      if (signal?.aborted) return { kind: "unavailable" };
+      const hierarchy = await readOptionalFile(
+        join(directories[i], "memory.use_hierarchy"),
+        signal,
+      );
+      if (hierarchy.kind === "error") return { kind: "unavailable" };
+      if (hierarchy.kind === "ok") {
+        const flag = hierarchy.content.trim();
+        if (flag === "0") break;
+        if (flag !== "1") return { kind: "unavailable" };
+      }
+      const file = await readOptionalFile(join(directories[i], "memory.limit_in_bytes"), signal);
+      if (file.kind === "missing") continue;
+      if (file.kind === "error") return { kind: "unavailable" };
+      const parsed = parsePositiveInt(file.content);
+      if (parsed.kind === "invalid") return { kind: "unavailable" };
+      if (parsed.kind === "limit" && (minBytes === undefined || parsed.bytes < minBytes)) {
+        minBytes = parsed.bytes;
       }
     }
   }
+
   if (minBytes !== undefined) return { kind: "limit", bytes: minBytes, version: "v1" };
   return { kind: "unlimited", version: "v1" };
 }
@@ -168,12 +264,32 @@ export async function readCgroupMemoryLimit(
   signal?: AbortSignal,
 ): Promise<CgroupMemoryLimitResult> {
   if (signal?.aborted) return { kind: "unavailable" };
-  const cgroupRoot = paths?.cgroupRoot ?? DEFAULT_CGROUP_ROOT;
   const procCgroupPath = paths?.procCgroupPath ?? DEFAULT_PROC_CGROUP_PATH;
+  const procMountInfoPath = paths?.procMountInfoPath ?? DEFAULT_PROC_MOUNTINFO_PATH;
+
   const proc = await readOptionalFile(procCgroupPath, signal);
   if (proc.kind === "error") return { kind: "unavailable" };
   const { v2Path, v1MemoryPath } = proc.kind === "ok" ? parseProcCgroup(proc.content) : {};
-  const v2 = await readV2Limit(cgroupRoot, v2Path, signal);
-  if (v2) return v2;
-  return readV1Limit(cgroupRoot, v1MemoryPath, signal);
+
+  if (v2Path && splitCgroupSegments(v2Path) === null) return { kind: "unavailable" };
+  if (v1MemoryPath && splitCgroupSegments(v1MemoryPath) === null) return { kind: "unavailable" };
+
+  const mountInfoFile = await readOptionalFile(procMountInfoPath, signal);
+  if (mountInfoFile.kind === "error") return { kind: "unavailable" };
+  const mountInfo = mountInfoFile.kind === "ok" ? parseMountInfo(mountInfoFile.content) : {};
+
+  const v2Root = paths?.cgroupRoot ?? mountInfo.v2?.mountPoint ?? DEFAULT_CGROUP_ROOT;
+  const v1Root =
+    paths?.cgroupRoot !== undefined
+      ? join(paths.cgroupRoot, "memory")
+      : (mountInfo.v1Memory?.mountPoint ?? join(DEFAULT_CGROUP_ROOT, "memory"));
+
+  const shouldTryV2 = v1MemoryPath === undefined || v2Path !== undefined;
+  if (shouldTryV2) {
+    const v2 = await readV2Limit(v2Root, v2Path, mountInfo.v2?.mountRoot, signal);
+    if (v2 && (v2.kind !== "unavailable" || (v1MemoryPath === undefined && !mountInfo.v1Memory))) {
+      return v2;
+    }
+  }
+  return readV1Limit(v1Root, v1MemoryPath, mountInfo.v1Memory?.mountRoot, signal);
 }

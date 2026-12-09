@@ -72,7 +72,7 @@ const overrideOrContainer = memoryAdapter({
   - **No limit or unreadable cgroup:** when you opt in to `useCgroupLimit: true` without `maxBytes`, the check fails closed if no limit is set or the cgroup files cannot be read. The adapter never infers a host-memory percentage or falls back to `os.totalmem()`.
 - `metric` defaults to `rss`: whole-process resident bytes, including native allocations. In worker threads, RSS covers the whole process.
 - `heapUsed` measures the current isolate's V8 heap, not total container usage or all process memory. Garbage collection makes it fluctuate. Neither metric measures total container consumption (such as page cache or other processes in the same cgroup).
-- Metadata: `metric`, `usedBytes`, `maxBytes`, plus `cgroupVersion` (`"v1"` or `"v2"`) when resolved from cgroups. Readings are instantaneous; RSS can remain high due to allocator fragmentation. Use [Scheduling](/guide/scheduling) to cache cgroup reads between probe requests.
+- Metadata: `metric`, `usedBytes`, `maxBytes`, plus `cgroupVersion` (`"v1"` or `"v2"`) when resolved from cgroups. Readings are instantaneous; RSS can remain high due to allocator fragmentation. Use [Scheduling](/guide/scheduling) to cache cgroup reads between health requests.
 
 ## Event-loop delay
 
