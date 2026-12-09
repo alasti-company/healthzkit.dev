@@ -1,5 +1,12 @@
 # @healthzkit/mongo
 
+## 0.1.1
+
+### Patch Changes
+
+- 86c2285: Forward the health check abort signal to node-redis commands and MongoDB pings when that driver call can cancel one operation without closing a supplied client.
+- @healthzkit/shared@0.1.0
+
 ## 0.1.0
 
 ### Minor Changes
