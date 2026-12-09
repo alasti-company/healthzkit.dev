@@ -1,5 +1,13 @@
 # @healthzkit/redis
 
+## 0.1.1
+
+### Patch Changes
+
+- 86c2285: Forward the health check abort signal to node-redis commands and MongoDB pings when that driver call can cancel one operation without closing a supplied client.
+- 4074c24: Stop a node-redis client the adapter created when close runs before the connection is ready, including while the first connect is still retrying. Redis 4 clients are disconnected, and close waits for that disconnect. Later clients are destroyed. Connection errors on that client are returned as check results.
+- @healthzkit/shared@0.1.0
+
 ## 0.1.0
 
 ### Minor Changes

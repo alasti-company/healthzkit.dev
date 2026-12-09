@@ -1,5 +1,12 @@
 # @healthzkit/minio
 
+## 0.0.8
+
+### Patch Changes
+
+- 4074c24: Destroy the HTTP agent created for an adapter-owned MinIO client when the adapter is disposed. Supplied clients and caller-provided agents stay open.
+- @healthzkit/shared@0.1.0
+
 ## 0.0.7
 
 ### Patch Changes
