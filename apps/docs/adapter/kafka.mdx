@@ -1,6 +1,6 @@
 ---
 title: Kafka adapter
-description: Use @healthzkit/kafka adapters for kafkajs and node-rdkafka—cluster metadata probes, latency metadata, optional hooks, install steps, and Healthzkit readiness check examples.
+description: Check Kafka with @healthzkit/kafka for kafkajs and node-rdkafka. Cluster metadata checks, latency, and optional hooks.
 ---
 
 The **`@healthzkit/kafka`** package ships ready-made [`HealthAdapter`](/guide/checks-and-adapters) implementations for common Kafka Node.js clients. Each adapter measures round-trip latency, returns **`ok`** with `metadata.latencyMs` (and any extra fields from an optional hook), or **`fail`** with the caught error.

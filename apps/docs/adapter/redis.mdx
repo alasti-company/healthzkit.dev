@@ -1,6 +1,6 @@
 ---
 title: Redis adapter
-description: Use @healthzkit/redis adapters for ioredis, node-redis, and @upstash/redis—ping-based readiness checks, latency metadata, configuration options, and Healthzkit registration examples.
+description: Check Redis with @healthzkit/redis for ioredis, node-redis, and @upstash/redis. Ping checks and latency metadata.
 ---
 
 The **`@healthzkit/redis`** package ships ready-made [`HealthAdapter`](/guide/checks-and-adapters) implementations for common Redis clients. Each adapter measures round-trip latency, returns **`ok`** with `metadata.latencyMs` (and any extra fields from an optional hook), or **`fail`** with the caught error.

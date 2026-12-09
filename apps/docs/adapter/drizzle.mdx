@@ -1,6 +1,6 @@
 ---
 title: Drizzle ORM adapter
-description: Use @healthzkit/drizzle to health-check an existing Drizzle db instance—SQL probes via execute/run, optional driver override, typed metadata, and no extra driver peer dependencies on the adapter package.
+description: Check an existing Drizzle db with @healthzkit/drizzle. SQL via execute or run, optional driver override, and no extra driver peers.
 ---
 
 The **`@healthzkit/drizzle`** package provides a [`HealthAdapter`](/guide/checks-and-adapters) for an existing **[Drizzle ORM](https://orm.drizzle.team/)** database instance. Successful checks run a lightweight SQL probe (default **`SELECT 1`**) through Drizzle—**`execute`** for Postgres and MySQL, **`run`** for SQLite—and return **`ok`** with `metadata.latencyMs` plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.

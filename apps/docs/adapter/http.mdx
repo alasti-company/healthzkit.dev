@@ -1,6 +1,6 @@
 ---
 title: HTTP adapter
-description: Use @healthzkit/http to probe HTTP and HTTPS endpoints with fetch—status codes, timeouts, redirects, optional response metadata, and Healthzkit readiness examples.
+description: Check HTTP and HTTPS endpoints with @healthzkit/http and fetch. Status codes, timeouts, redirects, and response metadata.
 ---
 
 The **`@healthzkit/http`** package provides a [`HealthAdapter`](/guide/checks-and-adapters) that probes an HTTP or HTTPS endpoint with the global **[`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API)** API. Each check records round-trip latency, validates the response status against **`expectedStatusCodes`**, and returns **`ok`** with **`metadata.statusCode`** and **`metadata.latencyMs`** on success. Unexpected status codes, timeouts, and transport errors return **`fail`** with the caught error.

@@ -1,6 +1,6 @@
 ---
 title: MinIO adapter
-description: Use @healthzkit/minio with the official MinIO JavaScript client—listBuckets probes, latency metadata, client options, and Healthzkit readiness examples for MinIO and S3-compatible storage.
+description: Check MinIO and S3-compatible storage with @healthzkit/minio. listBuckets checks, latency metadata, and client options.
 ---
 
 The **`@healthzkit/minio`** package provides a [`HealthAdapter`](/guide/checks-and-adapters) for the official **[`minio`](https://github.com/minio/minio-js)** JavaScript client. Each check calls **`listBuckets()`** and returns **`ok`** with **`metadata.latencyMs`** on success; transport or API errors return **`fail`** with the caught error.

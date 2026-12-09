@@ -1,6 +1,6 @@
 ---
 title: Prisma adapter
-description: Use @healthzkit/prisma to health-check an existing PrismaClient—$connect and $queryRawUnsafe SQL probes, optional metadata hooks, and no extra driver peer dependencies on the adapter package.
+description: Check an existing PrismaClient with @healthzkit/prisma using $connect and $queryRawUnsafe. No extra driver peers.
 ---
 
 The **`@healthzkit/prisma`** package provides a [`HealthAdapter`](/guide/checks-and-adapters) for an existing **[Prisma](https://www.prisma.io/)** **`PrismaClient`**. Each check calls **`$connect()`**, runs a lightweight SQL probe (default **`SELECT 1`**) via **`$queryRawUnsafe`**, and returns **`ok`** with `metadata.latencyMs` plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.

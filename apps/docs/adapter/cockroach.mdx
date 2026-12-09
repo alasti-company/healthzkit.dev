@@ -1,6 +1,6 @@
 ---
 title: CockroachDB adapter
-description: Use @healthzkit/cockroach with pg for CockroachDB—SQL probes over the PostgreSQL wire protocol, latency metadata, pool options, and Healthzkit readiness check examples.
+description: Check CockroachDB with @healthzkit/cockroach and pg. SQL checks over the PostgreSQL wire protocol, with latency and pool options.
 ---
 
 The **`@healthzkit/cockroach`** package provides a [`HealthAdapter`](/guide/checks-and-adapters) helper for **[CockroachDB](https://www.cockroachlabs.com/)** via **`pg`** (node-postgres). CockroachDB speaks the PostgreSQL wire protocol, so the adapter runs a lightweight SQL probe (default **`SELECT 1`**) with **`client.query`**. Successful checks return **`ok`** with `metadata.latencyMs` plus any fields from an optional **`metadata`** hook; failures return **`fail`** with the caught error.
