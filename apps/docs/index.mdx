@@ -3,13 +3,13 @@ title: Healthzkit
 description: Framework-agnostic liveness, readiness, and startup probes for Node.js—parallel checks, rollup status, HTTP mapping, scheduling, and official adapters.
 ---
 
-Healthzkit is a small, framework-agnostic library for Kubernetes-style **liveness** and **readiness** probes in Node.js.
+Healthzkit is a small, framework-agnostic library for Kubernetes-style **liveness**, **readiness**, and **startup** probes in Node.js.
 
 You define checks as adapters that return `ok`, `degraded`, or `fail`. Healthzkit runs the relevant checks in parallel, rolls up an overall status, maps that to an HTTP response, and can schedule slow checks in the background so probes read cached results.
 
 <CardGroup cols={2}>
   <Card title="Get started" icon="rocket" href="/guide/getting-started">
-    Install `healthzkit` and wire `/healthz/live` and `/healthz/ready`.
+    Install `healthzkit` and wire `/healthz/live`, `/healthz/ready`, and `/healthz/startup`.
   </Card>
   <Card title="Framework guides" icon="code" href="/guide/frameworks">
     Hono, Express, Fastify, Elysia, Next.js, and Node `http`.
@@ -25,9 +25,10 @@ You define checks as adapters that return `ok`, `degraded`, or `fail`. Healthzki
 ## What you get
 
 <CardGroup cols={2}>
-  <Card title="Liveness and readiness" icon="heart-pulse">
-    Tag checks for liveness, readiness, or both. Kubernetes-style `/healthz/live` and
-    `/healthz/ready`, with per-check timeouts and a clear rollup to 200 or 503.
+  <Card title="Liveness, readiness, and startup" icon="heart-pulse">
+    Tag checks for liveness, readiness, startup, or any combination. Kubernetes-style
+    `/healthz/live`, `/healthz/ready`, and `/healthz/startup`, with per-check timeouts and a clear
+    rollup to 200 or 503.
   </Card>
   <Card title="Fetch, Hono, Express, Next.js" icon="globe">
     `toFetchResponse` and `createFetchHandler` map onto Fetch APIs. Framework guides cover Express,
