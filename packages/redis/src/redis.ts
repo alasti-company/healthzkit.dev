@@ -54,6 +54,9 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
           url: options.connectionString,
           ...options.redisOptions,
         });
+        // Connection failures are check results. node-redis throws if this
+        // event has no listener, including while a refused connect is retrying.
+        client.on("error", () => {});
 
         internalClient = client;
       }
@@ -94,7 +97,19 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
       },
     },
     async () => {
-      if (internalClient?.isOpen) await internalClient.quit();
+      const client = internalClient;
+      if (!client) return;
+      // quit() needs a ready socket. A refused connect stays open while it retries,
+      // and QUIT would leave that retry loop running.
+      if (client.isReady) {
+        try {
+          await client.quit();
+          return;
+        } catch {
+          // The socket can drop between the ready check and QUIT.
+        }
+      }
+      client.destroy();
     },
   );
 }

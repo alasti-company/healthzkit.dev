@@ -10,16 +10,18 @@ describe("nodeRedisAdapter disposal", () => {
   function fixture() {
     const client = {
       isOpen: true,
+      isReady: true,
       connect: vi.fn().mockResolvedValue(undefined),
       sendCommand: vi.fn().mockResolvedValue("PONG"),
     };
     const cleanup = vi.fn().mockResolvedValue(undefined);
-    const resource = { ...client, quit: cleanup };
+    const destroy = vi.fn();
+    const resource = { ...client, quit: cleanup, destroy, on: vi.fn() };
     const construct = vi.fn(function () {
       return resource;
     });
     vi.doMock("redis", () => ({ createClient: construct }));
-    return { resource, cleanup, construct };
+    return { resource, cleanup, destroy, construct };
   }
 
   test("disposes one lazily owned resource after concurrent checks, exactly once", async () => {
@@ -33,6 +35,19 @@ describe("nodeRedisAdapter disposal", () => {
     await adapter.dispose!();
     expect(construct).toHaveBeenCalledOnce();
     expect(cleanup).toHaveBeenCalledOnce();
+    expect((await adapter.check()).status).toBe("fail");
+  });
+
+  test("destroys an owned client that never became ready", async () => {
+    const { resource, cleanup, destroy, construct } = fixture();
+    resource.isReady = false;
+    const adapter = nodeRedisAdapter({ connectionString: "redis://127.0.0.1:1" });
+    expect((await adapter.check()).status).toBe("ok");
+    await adapter.dispose!();
+    await adapter.dispose!();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(construct).toHaveBeenCalledOnce();
     expect((await adapter.check()).status).toBe("fail");
   });
 

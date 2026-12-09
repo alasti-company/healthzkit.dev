@@ -79,6 +79,8 @@ await client.connect();
 nodeRedisAdapter({ client });
 ```
 
+`kit.close()` quits a ready client the adapter created. A client that is not ready yet is destroyed, so a refused connection stops reconnecting. Errors on that client are returned as check results. A client you supply stays open, and that client still needs its own `error` listener.
+
 ### Upstash
 
 ```ts
