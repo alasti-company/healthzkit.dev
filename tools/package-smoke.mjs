@@ -63,6 +63,7 @@ const { createHealthKit, toFetchResponse } = await import('healthzkit');
 const { httpAdapter } = await import('@healthzkit/http/http');
 const { memoryAdapter, diskAdapter, eventLoopAdapter } = await import('@healthzkit/node');
 assert.equal((await memoryAdapter({ maxBytes: Number.MAX_SAFE_INTEGER }).check()).status, 'ok');
+assert.equal((await memoryAdapter({ maxBytes: Number.MAX_SAFE_INTEGER, useCgroupLimit: true }).check()).status, 'ok');
 const disk = await diskAdapter({ path: '.', minAvailableBytes: 1 }).check();
 assert.equal(typeof disk.metadata?.availableBytes, 'string');
 assert.equal(disk.status, BigInt(disk.metadata.availableBytes) >= 1n ? 'ok' : 'fail');
@@ -110,10 +111,12 @@ assert.deepEqual(detectPaas({ VERCEL: '1', FLY_APP_NAME: 'demo' }).map((item) =>
 import { memoryAdapter } from '@healthzkit/node/memory';
 import { diskAdapter } from '@healthzkit/node/disk';
 import { eventLoopAdapter } from '@healthzkit/node/event-loop';
-const resources: HealthAdapter[] = [memoryAdapter({ maxBytes: 1024 }), diskAdapter({ path: '.', minAvailablePercent: 10 }), eventLoopAdapter({ maxDelayMs: 100 })];
+const resources: HealthAdapter[] = [memoryAdapter({ maxBytes: 1024 }), memoryAdapter({ useCgroupLimit: true }), memoryAdapter({ maxBytes: 1024, useCgroupLimit: true }), diskAdapter({ path: '.', minAvailablePercent: 10 }), eventLoopAdapter({ maxDelayMs: 100 })];
 void resources;
 // @ts-expect-error Explicit memory threshold is required.
 memoryAdapter({});
+// @ts-expect-error cgroup opt-in must be true when maxBytes is omitted.
+memoryAdapter({ useCgroupLimit: false });
 // @ts-expect-error Event-loop thresholds use milliseconds as numbers.
 eventLoopAdapter({ maxDelayMs: '100' });
 import { pgAdapter } from '@healthzkit/postgres/pg';

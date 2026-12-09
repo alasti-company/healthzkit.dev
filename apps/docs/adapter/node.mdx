@@ -49,12 +49,30 @@ These budgets are illustrative. Measure representative load and choose headroom 
 
 ## Memory
 
-`memoryAdapter({ maxBytes, metric? })`, also exported from `@healthzkit/node/memory`.
+`memoryAdapter({ maxBytes, metric? })` or `memoryAdapter({ useCgroupLimit: true, maxBytes?, metric? })`, also exported from `@healthzkit/node/memory`.
 
-- `maxBytes` is required, a finite positive safe integer; equality passes.
-- `metric` defaults to `rss`: whole-process resident bytes, including native allocations. In worker threads RSS covers the whole process.
-- `heapUsed` measures the current isolate's V8 heap, not all process memory. Garbage collection makes it fluctuate. Neither metric is a container limit or total container consumption. No host-memory denominator or cgroup limit is inferred.
-- Metadata: `metric`, `usedBytes`, `maxBytes`. Readings are instantaneous; RSS can remain high due to allocator fragmentation.
+```ts
+import { memoryAdapter } from "@healthzkit/node/memory";
+
+// Follow the container's current cgroup memory limit:
+const containerMemory = memoryAdapter({ useCgroupLimit: true });
+
+// Explicit maxBytes wins when set; otherwise read the cgroup limit:
+const overrideOrContainer = memoryAdapter({
+  maxBytes: process.env.MEMORY_MAX_BYTES ? Number(process.env.MEMORY_MAX_BYTES) : undefined,
+  useCgroupLimit: true,
+});
+```
+
+- Pass `maxBytes` (a finite positive safe integer; equality passes), set `useCgroupLimit: true`, or pass both.
+- An explicit `maxBytes` always wins. When you pass both `maxBytes` and `useCgroupLimit: true`, the adapter uses `maxBytes` and keeps the same behavior without reading cgroup files.
+- With `useCgroupLimit: true` and no `maxBytes`, each check reads the current Linux container cgroup memory limit as `maxBytes`:
+  - **cgroup v2:** reads `memory.max` along your process's cgroup hierarchy from `/proc/self/cgroup` under `/sys/fs/cgroup` and takes the tightest finite limit. A value of `max` means no limit is set.
+  - **cgroup v1:** reads `memory.limit_in_bytes` under `/sys/fs/cgroup/memory` (and `hierarchical_memory_limit` from `memory.stat` when present). Unbounded kernel sentinels above `Number.MAX_SAFE_INTEGER` (such as `9223372036854771712`) mean no limit is set.
+  - **No limit or unreadable cgroup:** when you opt in to `useCgroupLimit: true` without `maxBytes`, the check fails closed if no limit is set or the cgroup files cannot be read. The adapter never infers a host-memory percentage or falls back to `os.totalmem()`.
+- `metric` defaults to `rss`: whole-process resident bytes, including native allocations. In worker threads, RSS covers the whole process.
+- `heapUsed` measures the current isolate's V8 heap, not total container usage or all process memory. Garbage collection makes it fluctuate. Neither metric measures total container consumption (such as page cache or other processes in the same cgroup).
+- Metadata: `metric`, `usedBytes`, `maxBytes`, plus `cgroupVersion` (`"v1"` or `"v2"`) when resolved from cgroups. Readings are instantaneous; RSS can remain high due to allocator fragmentation. Use [Scheduling](/guide/scheduling) to cache cgroup reads between probe requests.
 
 ## Event-loop delay
 
