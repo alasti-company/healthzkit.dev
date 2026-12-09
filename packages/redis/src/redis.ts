@@ -34,8 +34,29 @@ export type NodeRedisAdapterOptions =
   | NodeRedisAdapterOptionsWithClient
   | NodeRedisAdapterOptionsWithConnectionString;
 
+type ForceClosable = {
+  destroy?: () => void;
+  disconnect?: () => unknown;
+};
+
+// Redis 6 destroy() is the hard close. Redis 4 has no destroy(); disconnect()
+// clears the open flag and stops the reconnect loop. A second close can throw.
+function forceClose(client: ForceClosable): void {
+  try {
+    if (typeof client.destroy === "function") {
+      client.destroy();
+      return;
+    }
+    void client.disconnect?.();
+  } catch {
+    // Already closed.
+  }
+}
+
 export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapter {
   let internalClient: ReturnType<(typeof import("redis"))["createClient"]> | null = null;
+  let connectInFlight = false;
+  let shuttingDown = false;
 
   let ownedInit: ReturnType<typeof resolveClient> | undefined;
   function getClient(): ReturnType<typeof resolveClient> {
@@ -50,17 +71,31 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
     if ("connectionString" in options && options.connectionString) {
       if (!internalClient) {
         const { createClient } = await import("redis");
+        if (shuttingDown) throw new Error("Adapter is disposed");
         const client = createClient({
           url: options.connectionString,
           ...options.redisOptions,
         });
         // Connection failures are check results. node-redis throws if this
         // event has no listener, including while a refused connect is retrying.
+        // The listener does not end the client's reconnect strategy.
         client.on("error", () => {});
 
         internalClient = client;
+        if (shuttingDown) {
+          forceClose(client);
+          throw new Error("Adapter is disposed");
+        }
       }
-      if (!internalClient.isOpen) await internalClient.connect();
+      if (!internalClient.isOpen) {
+        connectInFlight = true;
+        try {
+          await internalClient.connect();
+        } finally {
+          connectInFlight = false;
+        }
+      }
+      if (shuttingDown) throw new Error("Adapter is disposed");
 
       return internalClient;
     }
@@ -74,7 +109,7 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
     throw new Error("nodeRedisAdapter: provide a non-empty connectionString or a client");
   }
 
-  return withDisposal(
+  const adapter = withDisposal(
     {
       async check(): Promise<AdapterResult> {
         try {
@@ -109,7 +144,19 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
           // The socket can drop between the ready check and QUIT.
         }
       }
-      client.destroy();
+      forceClose(client);
     },
   );
+
+  // withDisposal runs cleanup only after the in-flight check settles. connect()
+  // stays pending while node-redis retries, so close has to stop that client
+  // before waiting or kit.close() never reaches cleanup.
+  const finish = adapter.dispose.bind(adapter);
+  adapter.dispose = () => {
+    shuttingDown = true;
+    const client = internalClient;
+    if (client && connectInFlight && !client.isReady) forceClose(client);
+    return finish();
+  };
+  return adapter;
 }

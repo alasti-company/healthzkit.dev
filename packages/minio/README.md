@@ -54,7 +54,7 @@ Each check runs **`client.listBuckets()`** and records round-trip latency in **`
 
 ### Config
 
-Pass **`config`** as [`ClientOptions`](https://github.com/minio/minio-js/blob/master/docs/API.md#new-clientendpoint-port-usessl-accesskey-secretkey-region-transport-sessiontoken-partsize) for the official client. The adapter lazily imports **`minio`**, creates a shared **`Client`**, and reuses it across checks. That client gets its own HTTP agent. `kit.close()` destroys the agent. A supplied client, and an agent passed as `transportAgent`, stay open.
+Pass **`config`** as [`ClientOptions`](https://github.com/minio/minio-js/blob/master/docs/API.md#new-clientendpoint-port-usessl-accesskey-secretkey-region-transport-sessiontoken-partsize) for the official client. The adapter lazily imports **`minio`**, creates a shared **`Client`**, and reuses it across checks. When `config` does not include `transportAgent`, that client gets its own HTTP agent and `kit.close()` destroys it. A supplied client, and an agent passed as `transportAgent`, stay open.
 
 ```ts
 import { minioAdapter } from "@healthzkit/minio";

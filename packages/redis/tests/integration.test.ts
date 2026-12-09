@@ -311,14 +311,17 @@ describe.skipIf(!integration)("node-redis real-service integration", () => {
     });
     const kit = readinessKit(adapter);
     try {
-      expect((await adapter.check()).status).toBe("fail");
-      await delay(250);
-      expect(retries).toBeGreaterThan(0);
+      const checking = adapter.check();
+      await waitFor(() => retries > 0, 3_000);
+      const started = Date.now();
       await closeTwice(kit);
-      await delay(50);
+      // The strategy would keep retrying for about two seconds. Close has to
+      // win during the current attempt instead of waiting that out.
+      expect(Date.now() - started).toBeLessThan(1_000);
       const settled = retries;
       await delay(400);
       expect(retries).toBe(settled);
+      expect((await checking).status).toBe("fail");
       assertDisposed(await adapter.check());
       expect(socketsTo(port)).toBe(0);
     } finally {

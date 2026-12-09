@@ -90,4 +90,44 @@ describe("nodeRedisAdapter disposal", () => {
     expect(construct).not.toHaveBeenCalled();
     expect(cleanup).not.toHaveBeenCalled();
   });
+
+  test("stops a connect that is still pending", async () => {
+    const { resource, cleanup, destroy } = fixture();
+    resource.isOpen = false;
+    resource.isReady = false;
+    let rejectConnect: (error: Error) => void = () => {};
+    resource.connect.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectConnect = reject;
+        }),
+    );
+    destroy.mockImplementation(() => {
+      rejectConnect(new Error("The client is closed"));
+    });
+    const adapter = nodeRedisAdapter({ connectionString: "redis://127.0.0.1:1" });
+    const checking = adapter.check();
+    await vi.waitFor(() => {
+      expect(resource.connect).toHaveBeenCalledOnce();
+    });
+    await adapter.dispose!();
+    await expect(checking).resolves.toMatchObject({ status: "fail" });
+    expect(destroy).toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect((await adapter.check()).status).toBe("fail");
+  });
+
+  test("disconnects a Redis 4 client that has no destroy", async () => {
+    const { resource, cleanup, destroy } = fixture();
+    resource.isReady = false;
+    const disconnect = vi.fn();
+    Object.assign(resource, { disconnect });
+    Reflect.deleteProperty(resource, "destroy");
+    const adapter = nodeRedisAdapter({ connectionString: "redis://127.0.0.1:1" });
+    expect((await adapter.check()).status).toBe("ok");
+    await adapter.dispose!();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(destroy).not.toHaveBeenCalled();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
 });
