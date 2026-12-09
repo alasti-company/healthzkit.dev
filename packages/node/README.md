@@ -46,12 +46,25 @@ These budgets are illustrative. Measure representative load and choose headroom 
 
 ## Memory
 
-`memoryAdapter({ maxBytes, metric? })`, also exported from `@healthzkit/node/memory`.
+`memoryAdapter({ maxBytes, metric? })` or `memoryAdapter({ useCgroupLimit: true, maxBytes?, metric? })`, also exported from `@healthzkit/node/memory`.
 
-- `maxBytes` is required, a finite positive safe integer; equality passes.
-- `metric` defaults to `rss`: whole-process resident bytes, including native allocations. In worker threads RSS covers the whole process.
-- `heapUsed` measures the current isolate's V8 heap, not all process memory. Garbage collection makes it fluctuate. Neither metric is a container limit or total container consumption. No host-memory denominator or cgroup limit is inferred.
-- Metadata: `metric`, `usedBytes`, `maxBytes`. Readings are instantaneous; RSS can remain high due to allocator fragmentation.
+- Specify `maxBytes` (a finite positive safe integer; equality passes), set `useCgroupLimit: true`, or pass both.
+- An explicit `maxBytes` always wins. When both `maxBytes` and `useCgroupLimit: true` are provided, `memoryAdapter` uses `maxBytes` and does not read cgroup files.
+- With `useCgroupLimit: true` and no `maxBytes`, each check reads the container's current Linux cgroup memory limit and uses it as `maxBytes`:
+  - **cgroup v2:** reads `memory.max` along the process's cgroup hierarchy from `/proc/self/cgroup` under `/sys/fs/cgroup` and takes the tightest finite limit. A value of `max` means no limit.
+  - **cgroup v1:** reads `memory.limit_in_bytes` under `/sys/fs/cgroup/memory` (and `hierarchical_memory_limit` from `memory.stat` when present). Unbounded kernel sentinels above `Number.MAX_SAFE_INTEGER` (for example `9223372036854771712`) mean no limit.
+  - **No limit or unreadable cgroup:** when `useCgroupLimit: true` is set without `maxBytes`, the check fails closed. It never falls back to a host-memory percentage or `os.totalmem()`.
+- `metric` defaults to `rss`: whole-process resident bytes, including native allocations. In worker threads, RSS covers the whole process.
+- `heapUsed` measures the current isolate's V8 heap, not all process memory or total container consumption. Garbage collection makes it fluctuate. Neither metric measures total container memory (such as page cache or sibling processes in the same cgroup).
+- Metadata: `metric`, `usedBytes`, `maxBytes`, plus `cgroupVersion` (`"v1"` or `"v2"`) when the limit comes from cgroups. Readings are instantaneous; RSS can remain high due to allocator fragmentation. Use [Scheduling](https://healthzkit.dev/guide/scheduling) if you want to cache cgroup file reads across requests.
+
+```ts
+// Inside a Kubernetes pod or container with a memory limit:
+memoryAdapter({ useCgroupLimit: true });
+
+// Explicit override when configured, otherwise fall back to the cgroup limit:
+memoryAdapter({ maxBytes: configuredMaxBytes, useCgroupLimit: true });
+```
 
 ## Event-loop delay
 
