@@ -81,6 +81,8 @@ nodeRedisAdapter({ client });
 
 The adapter forwards `CheckContext.signal` to `sendCommand` as `abortSignal`, and also as `signal` so Redis 4 can cancel the same queued command. Redis 5 and 6 drop that listener once the command is written, so a command already on the socket runs until the server replies. The client stays open. `check()` without a context passes only the argv array.
 
+`kit.close()` quits a ready client the adapter created. A client that is not ready, including one whose first connect is still retrying, is destroyed so close does not wait on that retry. Redis 4 has no `destroy()`, so that client is disconnected instead, and close waits for that disconnect. Until you close the kit, a check follows the client's reconnect strategy. Errors on that client are returned as check results. A client you supply stays open, and that client still needs its own `error` listener.
+
 ### Upstash
 
 ```ts

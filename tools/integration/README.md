@@ -19,6 +19,10 @@ export HEALTHZKIT_RABBITMQ_URL=amqp://healthzkit:healthzkit@127.0.0.1:55672
 export HEALTHZKIT_KAFKA_URL=127.0.0.1:59092
 export HEALTHZKIT_MYSQL_URL=mysql://healthzkit:healthzkit@127.0.0.1:53306/healthzkit
 export HEALTHZKIT_MONGO_URL=mongodb://127.0.0.1:57017/healthzkit
+export HEALTHZKIT_ELASTICSEARCH_URL=http://127.0.0.1:59200
+export HEALTHZKIT_MEMCACHED_URL=127.0.0.1:51211
+export HEALTHZKIT_MINIO_URL=http://healthzkit:healthzkit-secret@127.0.0.1:59000
+export HEALTHZKIT_VALKEY_URL=redis://127.0.0.1:56380
 vp run --no-cache test:integration
 ```
 
@@ -52,14 +56,35 @@ be reachable from the host running tests. Compose's external listener is fixed t
 | Apache Kafka 3.9.1 (single-node KRaft) | `kafkajs` 2                              | Repeated cluster probes, temporary admin release, invalid-topic broker error, supplied client survives `kit.close()`, refused connection             |
 | MySQL 8.4                              | `mysql2` 3 promise pool                  | Repeated probes, borrowed connection release, SQL error, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
 | MongoDB 8.0                            | `mongodb` 7, Mongoose 9                  | Repeated pings, borrowed connection release, server command error, supplied client survives `kit.close()`, owned client closes, refused connection   |
+| Postgres 17 Alpine                     | `postgres` 3                             | Repeated probes, SQL error, supplied client survives `kit.close()`, owned client closes, refused connection                                          |
+| Redis 7 Alpine                         | `redis` 6                                | Repeated probes, command error, supplied connection survives `kit.close()`, owned connection quits, refused connection stops reconnecting            |
+| Elasticsearch 9.2.4                    | `@elastic/elasticsearch` 9               | Repeated cluster health (green or yellow), missing-index error, supplied client survives `kit.close()`, owned client closes, refused connection      |
+| Memcached 1.6 Alpine                   | `memcached` 2, `memjs` 1                 | Repeated probes, unknown-command error, supplied client survives `kit.close()`, owned client closes, refused connection                              |
+| Silo `RELEASE.2026-12-07T07-00-00Z`    | `minio` 8                                | Repeated bucket lists, missing-bucket error, supplied client and agent survive `kit.close()`, owned agent is destroyed, refused connection           |
+| Valkey 8 Alpine                        | `iovalkey` 0.4                           | Repeated probes, command error, supplied client survives `kit.close()`, owned client disconnects, refused connection stops reconnecting              |
 
 Exact driver patch versions are locked in `pnpm-lock.yaml`. These are configured service
 versions, not a claim that every peer dependency version has integration coverage.
 Other driver versions and topologies (TLS/authentication failures, replication,
-Kafka ACLs and multi-broker failover) remain outside this suite. `mysql` 2 and
-`node-rdkafka` 3 remain mock-tested; mysql 2 does not support MySQL 8.4's default
-authentication. Other existing adapter gaps include `postgres`, `redis`, `upstash`,
-and the service packages not listed here.
+Kafka ACLs and multi-broker failover) remain outside this suite.
+
+The object-storage image is `pgsty/silo:RELEASE.2026-12-07T07-00-00Z`, not official MinIO.
+Docker Hub and Quay no longer serve anonymous pulls of `minio/minio`. Silo speaks the S3 API,
+accepts `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, and serves `/minio/health/live`.
+The adapter under test is the `minio` client.
+
+These drivers stay mock-tested:
+
+- Upstash Redis is an HTTPS API. The Redis service speaks the Redis protocol and does not cover it.
+- AWS S3, SQS, and DynamoDB sign requests for AWS endpoints. Silo does not cover the AWS SDK adapters.
+- Azure Service Bus uses the Azure SDK. The RabbitMQ broker does not cover it.
+- `mysql` 2 cannot authenticate to MySQL 8.4 with its default authentication plugin.
+- `node-rdkafka` needs a native librdkafka build in this job.
+- `@valkey/valkey-glide` 2 loads from a prebuilt binary, and the Valkey service is up, but `GlideClient.close()` does not drop the server connection or stop a refused connect from retrying. It stays mock-tested.
+
+Cockroach, Drizzle, Prisma, SQLite, HTTP, Node, and PaaS adapters are not backed by a
+Compose service here. Cockroach and the query builders are covered only through the
+drivers already listed.
 
 ## Time limits and ownership
 
@@ -67,6 +92,10 @@ New suites have 15-second test deadlines; connections/requests/server selection
 use one-second driver bounds, Kafka retries are disabled, and MongoDB read/write
 retries are disabled. MySQL disables pool queuing and sets a one-second server
 SELECT execution limit. Owned MySQL pools put that limit in the health query.
+postgres.js uses a one-second connect timeout and a one-second statement timeout.
+node-redis and iovalkey use one-second connect and command limits.
+Elasticsearch requests time out at one second and do not retry. Memcached clients
+use a one-second operation timeout and do not retry. MinIO retries are disabled.
 RabbitMQ manager startup has a two-second ceiling. Owned managers use a one-second
 reconnect interval so a missed `kit.close()` is visible. CI also bounds Compose
 startup to 180 seconds and the whole job to 15 minutes. Test/process deadlines are
@@ -76,8 +105,11 @@ Checked-out Postgres and MySQL connections, AMQP channels, and KafkaJS admins ar
 released after a successful probe and after a failed probe. Supplied clients, pools,
 connections, and BullMQ queues stay open and usable after `kit.close()`. The caller
 closes them in `finally`. Adapter-owned clients and pools close on `kit.close()`,
-and a second close is the same shutdown. Owned ioredis, MongoDB, Mongoose, and
-RabbitMQ connections stay usable across a failed probe and are gone after close.
+and a second close is the same shutdown. Owned ioredis, node-redis, postgres.js,
+MongoDB, Mongoose, RabbitMQ, Elasticsearch, Memcached, memjs, MinIO, and iovalkey
+connections stay usable across a failed probe and are gone after close.
+`kit.close()` destroys the HTTP agent created for an owned MinIO client. A supplied
+MinIO client, and an agent passed as `transportAgent`, stay open.
 Refused ports are temporarily reserved on loopback and released before probing
 (a small OS port-reuse race is possible). A refused connection does not leave an
 adapter-created client reconnecting. amqplib URL mode does not keep a connection

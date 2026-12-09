@@ -171,11 +171,13 @@ describe("minioAdapter", () => {
       await adapter.check();
 
       expect(Client).toHaveBeenCalledOnce();
-      expect(Client).toHaveBeenCalledWith({
-        endPoint: "localhost",
-        port: 9000,
-        useSSL: false,
-      });
+      expect(Client).toHaveBeenCalledWith(
+        expect.objectContaining({
+          endPoint: "localhost",
+          port: 9000,
+          useSSL: false,
+        }),
+      );
       expect(listBuckets).toHaveBeenCalledTimes(2);
     } finally {
       vi.doUnmock("minio");
