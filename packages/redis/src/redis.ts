@@ -12,10 +12,16 @@ import {
 
 // Keep the public client contract compatible with Redis 4, 5 and 6. Their
 // RedisClientType generics and exported RESP types differ between major versions.
+// Redis 4 cancels one queued command through `signal`. Redis 5 and 6 use `abortSignal`.
+interface NodeRedisCommandOptions {
+  abortSignal?: AbortSignal;
+  signal?: AbortSignal;
+}
+
 interface NodeRedisClient {
   readonly isOpen: boolean;
   connect(): Promise<unknown>;
-  sendCommand(args: string[]): Promise<unknown>;
+  sendCommand(args: string[], options?: NodeRedisCommandOptions): Promise<unknown>;
 }
 
 export interface NodeRedisAdapterOptionsWithClient extends BaseRedisOptions<NodeRedisClient> {
@@ -120,12 +126,22 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
 
   const adapter = withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
+          context?.signal.throwIfAborted();
           const client = await getClient();
           const start = Date.now();
 
-          await client.sendCommand((options.command ?? DEFAULT_COMMAND).split(" "));
+          const args = (options.command ?? DEFAULT_COMMAND).split(" ");
+          context?.signal.throwIfAborted();
+          // Each supported major reads one option name and ignores the other.
+          await (context?.signal
+            ? client.sendCommand(args, {
+                abortSignal: context.signal,
+                signal: context.signal,
+              })
+            : client.sendCommand(args));
+          context?.signal.throwIfAborted();
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
@@ -133,10 +149,11 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;
+          context?.signal.throwIfAborted();
 
           return buildResult(latencyMs, metadata);
         } catch (error) {
-          return buildErrorResult(error);
+          return buildErrorResult(context?.signal.aborted ? context.signal.reason : error);
         }
       },
     },
