@@ -39,18 +39,27 @@ type ForceClosable = {
   disconnect?: () => unknown;
 };
 
+const closingClients = new WeakMap<object, Promise<void>>();
+
 // Redis 6 destroy() is the hard close. Redis 4 has no destroy(); disconnect()
-// clears the open flag and stops the reconnect loop. A second close can throw.
-function forceClose(client: ForceClosable): void {
-  try {
-    if (typeof client.destroy === "function") {
-      client.destroy();
-      return;
+// returns a promise, clears the open flag, and stops the reconnect loop.
+// One shared promise lets the pre-wait call and cleanup observe the same close.
+function forceClose(client: ForceClosable): Promise<void> {
+  const existing = closingClients.get(client);
+  if (existing) return existing;
+  const closed = (async () => {
+    try {
+      if (typeof client.destroy === "function") {
+        client.destroy();
+        return;
+      }
+      await client.disconnect?.();
+    } catch {
+      // Already closed.
     }
-    void client.disconnect?.();
-  } catch {
-    // Already closed.
-  }
+  })();
+  closingClients.set(client, closed);
+  return closed;
 }
 
 export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapter {
@@ -83,7 +92,7 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
 
         internalClient = client;
         if (shuttingDown) {
-          forceClose(client);
+          void forceClose(client);
           throw new Error("Adapter is disposed");
         }
       }
@@ -144,19 +153,25 @@ export function nodeRedisAdapter(options: NodeRedisAdapterOptions): HealthAdapte
           // The socket can drop between the ready check and QUIT.
         }
       }
-      forceClose(client);
+      await forceClose(client);
     },
   );
 
   // withDisposal runs cleanup only after the in-flight check settles. connect()
   // stays pending while node-redis retries, so close has to stop that client
-  // before waiting or kit.close() never reaches cleanup.
+  // before waiting or kit.close() never reaches cleanup. Waiting for disconnect()
+  // here can deadlock that wait; cleanup awaits the same promise.
   const finish = adapter.dispose.bind(adapter);
+  let closingDispose: Promise<void> | undefined;
   adapter.dispose = () => {
     shuttingDown = true;
-    const client = internalClient;
-    if (client && connectInFlight && !client.isReady) forceClose(client);
-    return finish();
+    closingDispose ??= (() => {
+      const client = internalClient;
+      const urgent = client && connectInFlight && !client.isReady ? forceClose(client) : undefined;
+      const finished = finish();
+      return urgent ? Promise.all([finished, urgent]).then(() => undefined) : finished;
+    })();
+    return closingDispose;
   };
   return adapter;
 }

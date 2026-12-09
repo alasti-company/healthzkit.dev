@@ -130,4 +130,76 @@ describe("nodeRedisAdapter disposal", () => {
     expect(destroy).not.toHaveBeenCalled();
     expect(disconnect).toHaveBeenCalledOnce();
   });
+
+  test("waits for a Redis 4 disconnect and keeps its rejection inside close", async () => {
+    const { resource, cleanup, destroy } = fixture();
+    resource.isReady = false;
+    let rejectDisconnect: (error: Error) => void = () => {};
+    const disconnect = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectDisconnect = reject;
+        }),
+    );
+    Object.assign(resource, { disconnect });
+    Reflect.deleteProperty(resource, "destroy");
+    const adapter = nodeRedisAdapter({ connectionString: "redis://127.0.0.1:1" });
+    expect((await adapter.check()).status).toBe("ok");
+    let settled = false;
+    const closing = adapter.dispose!()!.then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => {
+      expect(disconnect).toHaveBeenCalledOnce();
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    rejectDisconnect(new Error("The client is closed"));
+    await closing;
+    expect(settled).toBe(true);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
+  test("waits for a disconnect started while connect is still pending", async () => {
+    const { resource, destroy } = fixture();
+    resource.isOpen = false;
+    resource.isReady = false;
+    Reflect.deleteProperty(resource, "destroy");
+    let rejectConnect: (error: Error) => void = () => {};
+    let releaseDisconnect: () => void = () => {};
+    resource.connect.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectConnect = reject;
+        }),
+    );
+    const disconnect = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          rejectConnect(new Error("The client is closed"));
+          releaseDisconnect = resolve;
+        }),
+    );
+    Object.assign(resource, { disconnect });
+    const adapter = nodeRedisAdapter({ connectionString: "redis://127.0.0.1:1" });
+    const checking = adapter.check();
+    await vi.waitFor(() => {
+      expect(resource.connect).toHaveBeenCalledOnce();
+    });
+    let settled = false;
+    const closing = adapter.dispose!()!.then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => {
+      expect(disconnect).toHaveBeenCalledOnce();
+    });
+    await expect(checking).resolves.toMatchObject({ status: "fail" });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    releaseDisconnect();
+    await closing;
+    expect(destroy).not.toHaveBeenCalled();
+    expect((await adapter.check()).status).toBe("fail");
+  });
 });
