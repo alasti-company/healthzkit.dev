@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "maple",
   "name": "Healthzkit",
-  "description": "Framework-agnostic liveness and readiness probes for Node.js—parallel checks, rollup status, HTTP mapping, scheduling, and official adapters.",
+  "description": "Framework-agnostic liveness, readiness, and startup probes for Node.js—parallel checks, rollup status, HTTP mapping, scheduling, and official adapters.",
   "colors": {
     "primary": "#18181B",
     "light": "#E4E4E7",
