@@ -1,0 +1,30 @@
+diff --git aindex.cjs b/index.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5c32c46cb138c870bfd50a0204e55a9d1787799
+--- /dev/null
++++ b/index.cjs
+@@ -0,0 +1,3 @@
++"use strict";
++
++module.exports = require("./index.js").default;
+diff --git a/package.json b/package.json
+index 5991062db5af96559ed102a22431f2edf29595a0..08da11089668b6a0bed9ec74d4830768ec619b1f 100644
+--- a/package.json
++++ b/package.json
+@@ -13,6 +13,8 @@
+ 	"type": "module",
+ 	"exports": {
+ 		"types": "./index.d.ts",
++		"require": "./index.cjs",
++		"import": "./index.js",
+ 		"default": "./index.js"
+ 	},
+ 	"engines": {
+@@ -24,6 +26,7 @@
+ 	},
+ 	"files": [
+ 		"index.js",
++		"index.cjs",
+ 		"index.d.ts"
+ 	],
+ 	"keywords": [
