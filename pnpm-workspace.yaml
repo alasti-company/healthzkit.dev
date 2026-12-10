@@ -34,8 +34,20 @@ overrides:
   "sqlite3>tar": 8.0.4
   "vite@*": "catalog:"
   "ws@>=8.0.0 <8.23.0": 8.23.1
+  # pg 8.0.0 (pg-legacy) pins semver 4.3.2. 5.7.3 keeps semver.gte for the native client.
+  "pg@8.0.0>semver": 5.7.3
+  # aws-sdk v2 calls uuid.v4(). 11.1.1 is the patched release that still supports require().
+  "aws-sdk>uuid": 11.1.1
+  # query-string 7 require()s decode-uri-component. 0.5.1 is ESM-only; the patch adds a CJS entry.
+  "decode-uri-component@0.2.2": 0.5.1
+  # minio 8.0.7 depends on stream-json 1.x. 3.9.0 changes the JSONL entry; the minio patch follows it.
+  "minio>stream-json": 3.9.0
 
-# Remove these patches when the native build tools support the tar v8 API.
+# Remove the tar patches when the native build tools support the tar v8 API.
+# Remove the decode-uri-component patch when query-string can import 0.5.x directly.
+# Remove the minio patch when MinIO depends on stream-json >= 3.6.0.
 patchedDependencies:
+  decode-uri-component@0.5.1: patches/decode-uri-component@0.5.1.patch
+  minio@8.0.7: patches/minio@8.0.7.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
   sqlite3@6.0.1: patches/sqlite3@6.0.1.patch

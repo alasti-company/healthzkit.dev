@@ -138,8 +138,14 @@ overrides:
   sqlite3>tar: 8.0.4
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
   ws@>=8.0.0 <8.23.0: 8.23.1
+  pg@8.0.0>semver: 5.7.3
+  aws-sdk>uuid: 11.1.1
+  decode-uri-component@0.2.2: 0.5.1
+  minio>stream-json: 3.9.0
 
 patchedDependencies:
+  decode-uri-component@0.5.1: 3e7388ebf902ed940d77c0cc5c5d4d7e8e9c2a70cb5b3e9fc3ba36c1de5daf1d
+  minio@8.0.7: 8d95f0b810e1fcdd9e1205eaed1197f494553eccf8141e6f9f31c76509e0e337
   node-gyp@12.4.0: 051a89cb85b70e3c805737d265134c1ce52bad78ae25e8534397180712e77ab1
   sqlite3@6.0.1: 3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f
 
@@ -494,7 +500,7 @@ importers:
         version: link:../healthzkit
       minio:
         specifier: 8.0.7
-        version: 8.0.7
+        version: 8.0.7(patch_hash=8d95f0b810e1fcdd9e1205eaed1197f494553eccf8141e6f9f31c76509e0e337)
       typescript:
         specifier: 7.1.0-beta
         version: 7.1.0-beta
@@ -2714,9 +2720,9 @@ packages:
       supports-color:
         optional: true
 
-  decode-uri-component@0.2.2:
-    resolution: {integrity: sha512-FqUYQ+8o158GyGTrMFJms9qh3CqTKvAqgqsTnkLI8sKu0028orqBhxNMFkFen0zGyg6epACD32pjVk58ngIErQ==}
-    engines: {node: '>=0.10'}
+  decode-uri-component@0.5.1:
+    resolution: {integrity: sha512-vWHQkXgg2cE3BB4rR0c+PYw9BCQzLoNIRMI7AunIkZst74tw/vpPp7VLoYtsR/cy1f55g3XDWUslfeCZjiZJyA==}
+    engines: {node: '>=14.16'}
 
   decompress-response@6.0.0:
     resolution: {integrity: sha512-aW35yZM6Bb/4oJlZncMH2LCoZtJXTRxES17vE3hoRiowU2kWHaJKFkSBDnDR+cm9J+9QhXmREyIfv0pji9ejCQ==}
@@ -3659,8 +3665,8 @@ packages:
   secure-json-parse@4.1.1:
     resolution: {integrity: sha512-lnd81MQEZKjhW/Gd2TQqdd4XP6QYNdDW/EP+I7nTrFHP9y2LmaGPIHk9xsnzcOiEr1c39c/e84xFgGviQKBTRw==}
 
-  semver@4.3.2:
-    resolution: {integrity: sha512-VyFUffiBx8hABJ9HYSTXLRwyZtdDHMzMtFmID1aiNAD2BZppBmJm0Hqw3p2jkgxP9BNt1pQ9RnC49P0EcXf6cA==}
+  semver@5.7.3:
+    resolution: {integrity: sha512-kM18BPOqTi0+TB68703/GJRpAML5Me+IDQsR1J26YB3EFKKNEyHIVZuWDX7+WKQB3tHwDwgk24BfhdpWUbytvQ==}
     hasBin: true
 
   semver@7.8.5:
@@ -3742,11 +3748,11 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  stream-chain@2.2.5:
-    resolution: {integrity: sha512-1TJmBx6aSWqZ4tx7aTpBDXK0/e2hhcNSTV8+CbFJtDjbb+I1mZ8lHit0Grw9GRT+6JbIrrDd8esncgBi8aBXGA==}
+  stream-chain@4.4.2:
+    resolution: {integrity: sha512-6WQtf7XW70N8/IXV4DfpTswi0VHTahsB0nO5UlLGp5HarJN+Q7VHT5HvBMlH9x0x77e+kJFnQkhkCdvFkwv2Vw==}
 
-  stream-json@1.9.1:
-    resolution: {integrity: sha512-uWkjJ+2Nt/LO9Z/JyKZbMusL8Dkh97uUBTv3AJQ74y07lVahLY4eEFsPsE97pxYBwr8nnjMAIch5eqI0gPShyw==}
+  stream-json@3.9.0:
+    resolution: {integrity: sha512-kL2w6owYCdzCRApK9/9HI7Vgrd+0iWE5tTGc8P/AS2AdPoHcFTQwUek66sbMpfaX73lgHvDN+u1AoRC/dzB1Hw==}
 
   strict-uri-encode@2.0.0:
     resolution: {integrity: sha512-QwiXZgpRcKkhTj2Scnn++4PKtWsH0kpzZ62L2R6c/LUVYv7hVnZqcg2+sMuT6R7Jusu1vviK/MFsu6kNJfWlEQ==}
@@ -3876,9 +3882,8 @@ packages:
   util@0.12.5:
     resolution: {integrity: sha512-kZf/K6hEIrWHI6XqOFUiiMa+79wE/D8Q+NCNAWclkyg3b4d2k7s0QGepNjiABc+aR3N1PAyHL7p6UcLY6LmrnA==}
 
-  uuid@8.0.0:
-    resolution: {integrity: sha512-jOXGuXZAWdsTH7eZLtyXMqUb9EcWMGZNbL9YcGBJl4MH4nrxHmZJhEHvyLFrkxo+28uLb/NYRcStH48fnD0Vzw==}
-    deprecated: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+  uuid@11.1.1:
+    resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
     hasBin: true
 
   verkit@0.4.1:
@@ -5703,7 +5708,7 @@ snapshots:
       sax: 1.2.1
       url: 0.10.3
       util: 0.12.5
-      uuid: 8.0.0
+      uuid: 11.1.1
       xml2js: 0.6.2
 
   aws-ssl-profiles@1.1.2: {}
@@ -5830,7 +5835,7 @@ snapshots:
     optionalDependencies:
       supports-color: 10.2.2
 
-  decode-uri-component@0.2.2: {}
+  decode-uri-component@0.5.1(patch_hash=3e7388ebf902ed940d77c0cc5c5d4d7e8e9c2a70cb5b3e9fc3ba36c1de5daf1d): {}
 
   decompress-response@6.0.0:
     dependencies:
@@ -6293,7 +6298,7 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minio@8.0.7:
+  minio@8.0.7(patch_hash=8d95f0b810e1fcdd9e1205eaed1197f494553eccf8141e6f9f31c76509e0e337):
     dependencies:
       async: 3.2.6
       block-stream2: 2.1.0
@@ -6305,7 +6310,7 @@ snapshots:
       lodash: 4.18.1
       mime-types: 2.1.35
       query-string: 7.1.3
-      stream-json: 1.9.1
+      stream-json: 3.9.0
       through2: 4.0.2
       xml2js: 0.6.2
 
@@ -6630,7 +6635,7 @@ snapshots:
       pg-pool: 3.14.0(pg@8.23.0)
       pg-types: 2.2.0
       pgpass: 1.0.6
-      semver: 4.3.2
+      semver: 5.7.3
 
   pg@8.23.0:
     dependencies:
@@ -6734,7 +6739,7 @@ snapshots:
 
   query-string@7.1.3:
     dependencies:
-      decode-uri-component: 0.2.2
+      decode-uri-component: 0.5.1(patch_hash=3e7388ebf902ed940d77c0cc5c5d4d7e8e9c2a70cb5b3e9fc3ba36c1de5daf1d)
       filter-obj: 1.1.0
       split-on-first: 1.1.0
       strict-uri-encode: 2.0.0
@@ -6820,7 +6825,7 @@ snapshots:
 
   secure-json-parse@4.1.1: {}
 
-  semver@4.3.2: {}
+  semver@5.7.3: {}
 
   semver@7.8.5: {}
 
@@ -6917,11 +6922,11 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  stream-chain@2.2.5: {}
+  stream-chain@4.4.2: {}
 
-  stream-json@1.9.1:
+  stream-json@3.9.0:
     dependencies:
-      stream-chain: 2.2.5
+      stream-chain: 4.4.2
 
   strict-uri-encode@2.0.0: {}
 
@@ -7076,7 +7081,7 @@ snapshots:
       is-typed-array: 1.1.15
       which-typed-array: 1.1.24
 
-  uuid@8.0.0: {}
+  uuid@11.1.1: {}
 
   verkit@0.4.1: {}
 
