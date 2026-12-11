@@ -186,7 +186,8 @@ Both hooks receive the check `name`, configured probe `type` array, effective
 execution status**, not aggregate probe status or custom rollup changes. The first
 observation establishes the baseline; unchanged results emit only completion.
 `stop()` resets the baseline and suppresses events from unfinished executions in
-the stopped lifecycle. Restarting does not manufacture an event for reused work.
+the stopped lifecycle. `close()` also suppresses hook events for checks still in
+flight when shutdown starts. Restarting does not manufacture an event for reused work.
 
 Callbacks are invoked in completion-then-transition order, receive separate cloned
 payloads, and are not awaited. Synchronous exceptions and rejected promises are
@@ -230,7 +231,7 @@ Official adapters (Postgres, Redis, Kafka, S3, Prisma, Drizzle, and more) live i
 
 ## Deadlines and cancellation
 
-Healthzkit calls `check(context?: CheckContext)`, where `context.signal` is an `AbortSignal` that aborts when the check deadline expires. Existing zero-argument adapters continue to work. You can pass the signal to an API that supports cancellation:
+Healthzkit calls `check(context?: CheckContext)`, where `context.signal` is an `AbortSignal` that aborts when the check deadline expires or when `close()` starts. Existing zero-argument adapters continue to work. You can pass the signal to an API that supports cancellation:
 
 ```ts
 import type { HealthAdapter } from "healthzkit";
@@ -438,7 +439,7 @@ await kit.close();
 
 `stop()` only stops scheduling and clears cached results. You can restart scheduling or run checks on demand afterward. It does not dispose adapters. `close()` is terminal and immediately stops scheduling; every call returns the same promise, including after a cleanup failure.
 
-Close waits for requests already accepted by the kit and for the underlying scheduled and on-demand adapter operations to settle. A check's response timeout does not end its underlying work. Close does not abort that work early or impose a shutdown deadline, so an adapter that never settles can keep close pending. Drain application traffic separately before closing.
+Close aborts any non-aborted `AbortSignal` passed to checks that are still running with `Error("HealthKit is closing")` (operations that already timed out retain their timeout reason), then waits for requests already accepted by the kit and for the underlying scheduled and on-demand adapter operations to settle. A check's response timeout does not end its underlying work. Drivers that honor the signal can settle and release borrowed connections promptly; drivers that ignore it still run until they finish or hit their own timeout. Close does not impose a shutdown deadline, so an adapter that never settles can keep close pending. Drain application traffic separately before closing.
 
 Once close begins, `start()` throws `Error("HealthKit is closed")`. `handleLiveness()`, `handleReadiness()`, and matching `handleRequest()` calls reject with that error. Unmatched paths still return `null`; path matching remains available. Requests accepted before close retain their normal timeout and result handling; a pending scheduled result can report that scheduling was stopped.
 

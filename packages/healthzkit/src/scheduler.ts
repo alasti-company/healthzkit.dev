@@ -44,6 +44,7 @@ export class Scheduler {
   private executor = new CheckExecutor();
   private pending = new Map<string, ScheduledPending>();
   private generation = 0;
+  private closing = false;
   private observed = new WeakSet<Promise<AdapterResult>>();
   private statuses = new Map<string, CheckStatus>();
 
@@ -202,8 +203,8 @@ export class Scheduler {
       const start = performance.now();
       const generation = this.generation;
       const complete = (result: AdapterResult) => {
-        // An operation from a stopped lifecycle must not update the new lifecycle.
-        if (generation !== this.generation) return;
+        // Operations from a stopped or closing lifecycle must not emit telemetry.
+        if (generation !== this.generation || this.closing) return;
         const status =
           result.status === "fail" && check.onFail?.treatAs ? check.onFail.treatAs : result.status;
         const duration = performance.now() - start;
@@ -258,6 +259,11 @@ export class Scheduler {
     } catch {
       // Telemetry is best effort.
     }
+  }
+
+  abort(reason: unknown): void {
+    this.closing = true;
+    this.executor.abort(reason);
   }
 
   async settle(): Promise<void> {

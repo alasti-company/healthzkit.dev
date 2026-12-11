@@ -212,7 +212,7 @@ The staleness window is `intervalMs + jitterMs + timeout`. See [Scheduling](/gui
 
 Save this as the process entry. It starts the Prometheus server and the meter provider with the process. On `SIGTERM` or `SIGINT` it calls `kit.beginDrain()`, then runs `kit.close()`, the metrics server, and `provider.shutdown()` against one deadline. The close, the metrics server, and `provider.shutdown()` run at the same time. One failure does not cancel the others, and a slow `kit.close()` does not hold the exporter past the deadline.
 
-`kit.close()` does not stop your exporter. Use a deadline shorter than the orchestrator grace period. This entry is for a long-lived Node process. In Workers and other serverless hosts, run checks on demand and export through the host's telemetry pipeline. See [Framework guides](/guide/frameworks).
+`kit.close()` does not stop your exporter, and it suppresses hook events for checks still in flight when shutdown starts so close-aborted checks do not record spurious failures or status transitions. Use a deadline shorter than the orchestrator grace period. This entry is for a long-lived Node process. In Workers and other serverless hosts, run checks on demand and export through the host's telemetry pipeline. See [Framework guides](/guide/frameworks).
 
 `ConsoleMetricExporter` prints metrics on the export interval and on shutdown. Pass an OTLP `PushMetricExporter` as `exporter` when you have a collector. `METRICS_HOST` defaults to `0.0.0.0`, `METRICS_PORT` to `9464`, and `SHUTDOWN_DEADLINE_MS` to `10000`.
 
