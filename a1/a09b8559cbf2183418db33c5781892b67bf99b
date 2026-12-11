@@ -1,0 +1,60 @@
+packages/dynamo/tests/index.test.ts
+  s_585e6f0afbe09e::t_3b4ee7afb25555 2,5,12
+packages/dynamo/tests/cancellation.test.ts
+  s_585e6f0afbe09e::t_ae27808a998cb5 5,20,22,46,48,57,69,84
+packages/s3/tests/index.test.ts
+  s_585e6f0afbe09e::t_e8f2287212567d 2,5,12
+apps/docs/guide/scheduling.mdx
+  s_585e6f0afbe09e::t_2578b66dac8a54 81
+apps/docs/guide/introduction.mdx
+  s_585e6f0afbe09e::t_f8a949228ec6b4 70
+  s_585e6f0afbe09e::t_8e508b5ceba33c 76
+apps/docs/adapter/s3.mdx
+  s_585e6f0afbe09e::t_9d8bd1ffee026e 3,6,9,12,16,18,20,26,28,30,34,38,45,69,73
+packages/s3/tests/cancellation.test.ts
+  s_585e6f0afbe09e::t_b307338bc65326 5,20,22,46,48,57,69,84
+packages/healthzkit/README.md
+  s_585e6f0afbe09e::t_f8bd3b70b2467f 447
+packages/s3/package.json
+  s_585e6f0afbe09e::t_6a48167b26c93f 4
+  s_585e6f0afbe09e::t_20dbdd0f3a4ef3 61
+packages/dynamo/README.md
+  s_585e6f0afbe09e::t_04a3052a3ca641 3,8,11,15-18,20,26,28,30,32,36,40,47,84,101-103,116
+README.md
+  s_585e6f0afbe09e::t_ea9b755cefb4b1 68-69
+tools/security-exceptions.json
+  s_585e6f0afbe09e::t_f3603dbb181f98 1
+apps/docs/adapter/dynamo.mdx
+  s_585e6f0afbe09e::t_cb47b27575028d 3,6,9,12,16,18,20,26,28,30,34,38,45,69,73
+packages/s3/README.md
+  s_585e6f0afbe09e::t_9db25924d7b593 3,8,11,15-18,20,26,28,30,32,36,40,47,84,101-103,116
+packages/s3/vite.config.ts
+  s_585e6f0afbe09e::t_3042458597a856 16
+  s_585e6f0afbe09e::t_622cfe0b25dd7a 12
+packages/dynamo/package.json
+  s_585e6f0afbe09e::t_cca6e6184e0773 61
+  s_585e6f0afbe09e::t_0b9565e0155cc1 4
+packages/dynamo/vite.config.ts
+  s_585e6f0afbe09e::t_9d328cfe493b10 12
+  s_585e6f0afbe09e::t_d4f7054f5153b6 16
+.changeset/drop-aws-sdk-v2.md
+  s_585e6f0afbe09e::t_cfcff69be92f16 1-6
+apps/docs/guide/checks-and-adapters.mdx
+  s_585e6f0afbe09e::t_89d50a68ddb391 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a1a09b8559cbf2183418db33c5781892b67bf99b",
+  "prompts": {},
+  "sessions": {
+    "s_585e6f0afbe09e": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-7bc392ae-383d-414c-aa54-62e48643bd23",
+        "model": "unknown"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
