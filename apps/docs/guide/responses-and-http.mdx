@@ -73,6 +73,7 @@ The error-exposure default remains **true** for compatibility; metadata remains 
 **Runtime**
 
 - `createHealthKit(config)` → `HealthKit`
+- `HealthKitCloseTimeoutError`: close deadline error with `timeoutMs`
 - `HealthKit`: `start()`, `stop()`, `beginDrain()`, `handleRequest(req)`, `handleLiveness()`, `handleReadiness()`, `handleStartup()`
 - `toFetchResponse(res, method?)` → Fetch `Response` (`HEAD` omits the body)
 - `createFetchHandler(kit)` → `(request: Request) => Promise<Response>` for Deno, Bun, and Workers

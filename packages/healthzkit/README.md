@@ -287,7 +287,7 @@ Scheduled runs use the check's **`timeout`**, then **`defaults.timeout`**, then 
 
 A cached success becomes a failure when its age reaches **`intervalMs + jitterMs + timeout`**. `jitterMs` is **0** when it is omitted, so the limit stays **`intervalMs + timeout`**. That window is one interval, the maximum jitter delay, and one refresh deadline. Healthzkit does not serve a cached success older than the limit. Failures follow your configured `onFail` behavior. While the initial scheduled check is pending, probes await that same check and share its result or timeout. If that run is still waiting for its initial jitter delay, the probe starts it immediately and then shares it. When scheduling is inactive and there is no cached result, probes run the check on demand with the same timeout.
 
-Timers use `unref` when available so they do not keep the process alive by themselves.
+Scheduling timers use `unref` when available so they do not keep the process alive by themselves.
 
 ### Jitter
 
@@ -403,6 +403,7 @@ Exported from `healthzkit`:
 **Runtime**
 
 - `createHealthKit(config)` → `HealthKit`
+- `HealthKitCloseTimeoutError`: close deadline error with `timeoutMs`
 - `HealthKit`: `start()`, `stop()`, `close(): Promise<void>`, `beginDrain()`, `checkLiveness()`, `checkReadiness()`, `checkStartup()`, `handleRequest(req)`, `handleLiveness()`, `handleReadiness()`, `handleStartup()`
 
 - `toFetchResponse(res, method?)` → Fetch `Response` (`HEAD` omits the body)
@@ -439,11 +440,39 @@ await kit.close();
 
 `stop()` only stops scheduling and clears cached results. You can restart scheduling or run checks on demand afterward. It does not dispose adapters. `close()` is terminal and immediately stops scheduling; every call returns the same promise, including after a cleanup failure.
 
-Close aborts any non-aborted `AbortSignal` passed to checks that are still running with `Error("HealthKit is closing")` (operations that already timed out retain their timeout reason), then waits for requests already accepted by the kit and for the underlying scheduled and on-demand adapter operations to settle. A check's response timeout does not end its underlying work. Drivers that honor the signal can settle and release borrowed connections promptly; drivers that ignore it still run until they finish or hit their own timeout. Close does not impose a shutdown deadline, so an adapter that never settles can keep close pending. Drain application traffic separately before closing.
+Close aborts any non-aborted `AbortSignal` passed to checks that are still running with `Error("HealthKit is closing")` (operations that already timed out retain their timeout reason), then waits for requests already accepted by the kit and for the underlying scheduled and on-demand adapter operations to settle. A check's response timeout does not end its underlying work. Drivers that honor the signal can settle and release borrowed connections promptly; drivers that ignore it still run until they finish or hit their own timeout. By default, close has no shutdown deadline, so an adapter that never settles can keep close pending. Drain application traffic separately before closing.
 
 Once close begins, `start()` throws `Error("HealthKit is closed")`. `handleLiveness()`, `handleReadiness()`, and matching `handleRequest()` calls reject with that error. Unmatched paths still return `null`; path matching remains available. Requests accepted before close retain their normal timeout and result handling; a pending scheduled result can report that scheduling was stopped.
 
-Close calls each distinct adapter object's optional `dispose()` hook once, after pending work settles. Check-only custom adapters remain valid. All cleanup hooks are attempted even if another hook fails. Close rejects with an `AggregateError` whose `errors` array contains cleanup failures in adapter configuration order. Repeated close calls retain that rejection and do not retry cleanup. Check failures are reported through health responses, not added to cleanup errors.
+Close calls each distinct adapter object's optional `dispose()` hook once, after pending work settles or the configured close deadline expires. Check-only custom adapters remain valid. All cleanup hooks are attempted even if another hook fails. Cleanup failures cause close to reject with an `AggregateError` if cleanup finishes before the close deadline (or none is configured). Its `errors` array follows adapter configuration order. Repeated close calls retain that rejection and do not retry cleanup. Check failures are reported through health responses, not added to cleanup errors.
+
+Set `closeTimeoutMs` when you create the kit to bound the entire close operation, including accepted requests, underlying checks, and disposal. It must be an integer from **1** through **2,147,483,647** milliseconds; invalid values throw a `RangeError` at construction. The deadline starts on the first `close()` call. Omit it to keep unlimited waiting.
+
+```ts
+import { createHealthKit, HealthKitCloseTimeoutError } from "healthzkit";
+import { httpAdapter } from "@healthzkit/http/http";
+
+const kit = createHealthKit({
+  closeTimeoutMs: 10_000,
+  checks: [
+    {
+      name: "api",
+      type: ["readiness"],
+      adapter: httpAdapter({ url: "https://example.com" }),
+    },
+  ],
+});
+
+// After draining application traffic:
+try {
+  await kit.close();
+} catch (error) {
+  if (!(error instanceof HealthKitCloseTimeoutError)) throw error;
+  console.error(`Health checks or cleanup exceeded ${error.timeoutMs}ms`);
+}
+```
+
+When the deadline fires, close stops waiting for pending work, attempts every distinct adapter's `dispose()`, and rejects with `HealthKitCloseTimeoutError` (`name: "HealthKitCloseTimeoutError"`, `timeoutMs` equal to the configured limit). A hung disposal hook cannot extend that deadline. Disposal may run while checks are still pending. The deadline does not force driver work or cleanup to finish, and it does not add another signal abort. Accepted health requests retain their own timeout and result handling. Late cleanup failures are observed internally; repeated close calls keep the same timeout rejection and do not retry disposal. Keep an application-level deadline for server shutdown and resources you own.
 
 Official adapters dispose only resources they create. Supplied clients, pools, connections, and their agents remain yours to close. Persistent drivers use their `end`, `close`, `quit`, `disconnect`, or `destroy` API as appropriate; checked-out pool connections are released before pool cleanup. AWS SDK v3 clients use `destroy()`. When you pass `config` to an AWS SDK v3 adapter, disposal calls `destroy()` on the constructed client, including its request handler and any agents owned by that handler. Passing `config.requestHandler` (including handler options with custom agents) transfers their shutdown lifecycle to that client. To retain ownership of a shared handler or agent, construct the AWS client yourself and pass `client`; the adapter never destroys supplied clients. KafkaJS checks run serially and disconnect their admin after each check. Later checks retry failed disconnects before creating another admin, returning a failed result while cleanup remains blocked. Disposal retries retained failures and reports any remaining errors. HTTP-based Upstash and MinIO clients have no client disposal API here; caller-provided HTTP agents remain caller-owned.
 

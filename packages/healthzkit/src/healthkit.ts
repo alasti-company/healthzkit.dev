@@ -28,6 +28,14 @@ function validateJitter(value: number, intervalMs: number, field: string): void 
   }
 }
 
+/** The configured close deadline expired; adapter work or cleanup may still be running. */
+export class HealthKitCloseTimeoutError extends Error {
+  constructor(public readonly timeoutMs: number) {
+    super(`HealthKit close timed out after ${timeoutMs}ms`);
+    this.name = "HealthKitCloseTimeoutError";
+  }
+}
+
 export class HealthKit {
   private scheduler: Scheduler;
   private started = false;
@@ -54,6 +62,9 @@ export class HealthKit {
     };
     if (this.config.defaults?.timeout !== undefined) {
       validateTimer(this.config.defaults.timeout, "defaults.timeout");
+    }
+    if (this.config.closeTimeoutMs !== undefined) {
+      validateTimer(this.config.closeTimeoutMs, "closeTimeoutMs");
     }
     const names = new Set<string>();
     for (const check of this.config.checks) {
@@ -90,23 +101,45 @@ export class HealthKit {
     this.started = false;
   }
 
-  /** Terminal shutdown: abort in-flight checks, wait for them to settle, then attempt every adapter's cleanup. */
+  /** Terminal shutdown; closeTimeoutMs optionally bounds waiting for checks and cleanup. */
   close(): Promise<void> {
     if (this.closing) return this.closing;
+    const adapters = new Set(this.config.checks.map((check) => check.adapter));
+    let disposal: Promise<void> | undefined;
+    const dispose = (): Promise<void> => {
+      if (disposal) return disposal;
+      this.stop();
+      disposal = Promise.allSettled([...adapters].map(async (adapter) => adapter.dispose?.())).then(
+        (results) => {
+          const errors = results.flatMap((result) =>
+            result.status === "rejected" ? [result.reason] : [],
+          );
+          if (errors.length) throw new AggregateError(errors, "HealthKit adapter cleanup failed");
+        },
+      );
+      return disposal;
+    };
     // Defer cleanup so the terminal flag is set before any user callback can run.
-    this.closing = Promise.resolve().then(async () => {
+    const shutdown = Promise.resolve().then(async () => {
       await Promise.allSettled(this.requests);
       await this.scheduler.settle();
-      this.stop();
-      const adapters = new Set(this.config.checks.map((check) => check.adapter));
-      const results = await Promise.allSettled(
-        [...adapters].map(async (adapter) => adapter.dispose?.()),
-      );
-      const errors = results.flatMap((result) =>
-        result.status === "rejected" ? [result.reason] : [],
-      );
-      if (errors.length) throw new AggregateError(errors, "HealthKit adapter cleanup failed");
+      await dispose();
     });
+    const timeoutMs = this.config.closeTimeoutMs;
+    if (timeoutMs === undefined) {
+      this.closing = shutdown;
+    } else {
+      let timer: ReturnType<typeof setTimeout>;
+      const deadline = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          // Invoke every hook even if work is still pending. Observe late failures
+          // without allowing hung cleanup to hold the close promise past its deadline.
+          void dispose().catch(() => {});
+          reject(new HealthKitCloseTimeoutError(timeoutMs));
+        }, timeoutMs);
+      });
+      this.closing = Promise.race([shutdown, deadline]).finally(() => clearTimeout(timer));
+    }
     this.scheduler.stopTimers();
     this.scheduler.abort(new Error("HealthKit is closing"));
     return this.closing;

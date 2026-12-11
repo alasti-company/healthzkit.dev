@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { createHealthKit } from "../src/healthkit.ts";
+import { createHealthKit, HealthKit, HealthKitCloseTimeoutError } from "../src/healthkit.ts";
 import type { AdapterResult, CheckContext, HealthAdapter } from "../src/types.ts";
 
 afterEach(() => vi.useRealTimers());
@@ -12,8 +12,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function kitWith(adapter: HealthAdapter, scheduled = false) {
+function kitWith(adapter: HealthAdapter, scheduled = false, closeTimeoutMs?: number) {
   return createHealthKit({
+    closeTimeoutMs,
     checks: [
       {
         name: "db",
@@ -552,5 +553,217 @@ describe("terminal close", () => {
 
     expect(onCheckComplete).toHaveBeenCalledOnce();
     expect(onStatusChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("close deadline", () => {
+  test.each([0, -1, 1.5, NaN, Infinity, 2_147_483_648])(
+    "rejects invalid closeTimeoutMs=%s at construction",
+    (closeTimeoutMs) => {
+      for (const create of [
+        createHealthKit,
+        (config: ConstructorParameters<typeof HealthKit>[0]) => new HealthKit(config),
+      ]) {
+        expect(() => create({ checks: [], closeTimeoutMs })).toThrow(
+          new RangeError(
+            "closeTimeoutMs must be an integer between 1 and 2147483647 milliseconds.",
+          ),
+        );
+      }
+    },
+  );
+
+  test.each([1, 2_147_483_647])("accepts closeTimeoutMs=%s", async (closeTimeoutMs) => {
+    vi.useFakeTimers();
+    await createHealthKit({ checks: [], closeTimeoutMs }).close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test.each([false, true])(
+    "rejects at the deadline and attempts cleanup with a pending check (scheduled=%s)",
+    async (scheduled) => {
+      vi.useFakeTimers();
+      const work = deferred<AdapterResult>();
+      const check = vi.fn(() => work.promise);
+      const dispose = vi.fn();
+      const kit = kitWith({ check, dispose }, scheduled, 25);
+      if (scheduled) kit.start();
+      const response = kit.checkReadiness();
+      const closing = kit.close();
+      const outcome = closing.catch((error: unknown) => error);
+      expect(kit.close()).toBe(closing);
+      await vi.advanceTimersByTimeAsync(24);
+      expect((await response).status).toBe("fail");
+      expect(dispose).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const error = await outcome;
+      expect(error).toBeInstanceOf(HealthKitCloseTimeoutError);
+      expect(error).toMatchObject({
+        name: "HealthKitCloseTimeoutError",
+        message: "HealthKit close timed out after 25ms",
+        timeoutMs: 25,
+      });
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(kit.close()).toBe(closing);
+      expect(() => kit.start()).toThrow("HealthKit is closed");
+      await expect(kit.checkReadiness()).rejects.toThrow("HealthKit is closed");
+      // Late work settlement must not retry cleanup or restart scheduling.
+      work.resolve({ status: "ok" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(check).toHaveBeenCalledOnce();
+      expect(dispose).toHaveBeenCalledOnce();
+      await expect(kit.close()).rejects.toBe(error);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  test.each([false, true])(
+    "attempts every distinct disposer when cleanup hangs (pending check=%s)",
+    async (pendingCheck) => {
+      vi.useFakeTimers();
+      const work = deferred<AdapterResult>();
+      const cleanup = deferred<void>();
+      const failure = new Error("cleanup failed");
+      const hanging = vi.fn(() => cleanup.promise);
+      const throwing = vi.fn(() => {
+        throw failure;
+      });
+      const successful = vi.fn();
+      const shared = { check: () => work.promise, dispose: hanging };
+      const kit = createHealthKit({
+        closeTimeoutMs: 25,
+        checks: [
+          shared,
+          shared,
+          { check: shared.check, dispose: throwing },
+          { check: shared.check, dispose: successful },
+        ].map((adapter, i) => ({
+          name: String(i),
+          type: ["readiness"],
+          timeout: 10,
+          adapter,
+        })),
+      });
+      const response = pendingCheck ? kit.handleReadiness() : undefined;
+      const closing = kit.close();
+      const outcome = closing.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(24);
+      expect(hanging).toHaveBeenCalledTimes(pendingCheck ? 0 : 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(HealthKitCloseTimeoutError);
+      for (const dispose of [hanging, throwing, successful]) expect(dispose).toHaveBeenCalledOnce();
+      if (response) expect((await response).status).toBe(503);
+      work.resolve({ status: "ok" });
+      cleanup.resolve();
+      // Late cleanup rejection is observed and the timeout rejection is retained.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(kit.close()).toBe(closing);
+      await expect(kit.close()).rejects.toBeInstanceOf(HealthKitCloseTimeoutError);
+      for (const dispose of [hanging, throwing, successful]) expect(dispose).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  test("uses one deadline for pending work and disposal", async () => {
+    vi.useFakeTimers();
+    const work = deferred<AdapterResult>();
+    const cleanup = deferred<void>();
+    const dispose = vi.fn(() => cleanup.promise);
+    const kit = kitWith({ check: () => work.promise, dispose }, false, 25);
+    const response = kit.checkReadiness();
+    const outcome = kit.close().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(20);
+    work.resolve({ status: "ok" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dispose).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5);
+    expect(await outcome).toBeInstanceOf(HealthKitCloseTimeoutError);
+    cleanup.resolve();
+    await response;
+  });
+
+  test("bounds close before an accepted request's own timeout without settling that request", async () => {
+    vi.useFakeTimers();
+    const work = deferred<AdapterResult>();
+    const dispose = vi.fn();
+    const kit = createHealthKit({
+      closeTimeoutMs: 25,
+      checks: [
+        {
+          name: "db",
+          type: ["readiness"],
+          timeout: 100,
+          adapter: { check: () => work.promise, dispose },
+        },
+      ],
+    });
+    let responded = false;
+    const response = kit.checkReadiness();
+    void response.then(() => {
+      responded = true;
+    });
+    const outcome = kit.close().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(await outcome).toBeInstanceOf(HealthKitCloseTimeoutError);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(responded).toBe(false);
+    work.resolve({ status: "ok" });
+    expect((await response).status).toBe("ok");
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("clears the deadline after successful shutdown", async () => {
+    vi.useFakeTimers();
+    const work = deferred<AdapterResult>();
+    const cleanup = deferred<void>();
+    const dispose = vi.fn(() => cleanup.promise);
+    const kit = kitWith({ check: () => work.promise, dispose }, false, 25);
+    const response = kit.checkReadiness();
+    const closing = kit.close();
+    await vi.advanceTimersByTimeAsync(5);
+    expect(dispose).not.toHaveBeenCalled();
+    work.resolve({ status: "ok" });
+    await response;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dispose).toHaveBeenCalledOnce();
+    cleanup.resolve();
+    await closing;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("retains AggregateError when disposal fails before the deadline", async () => {
+    vi.useFakeTimers();
+    const failure = new Error("cleanup failed");
+    const kit = kitWith(
+      {
+        check: async () => ({ status: "ok" }),
+        dispose: () => {
+          throw failure;
+        },
+      },
+      false,
+      25,
+    );
+    const closing = kit.close();
+    await expect(closing).rejects.toMatchObject({ name: "AggregateError", errors: [failure] });
+    expect(kit.close()).toBe(closing);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("waits indefinitely for disposal when no deadline is configured", async () => {
+    vi.useFakeTimers();
+    const cleanup = deferred<void>();
+    const dispose = vi.fn(() => cleanup.promise);
+    const kit = kitWith({ check: async () => ({ status: "ok" }), dispose });
+    let closed = false;
+    const closing = kit.close();
+    void closing.then(() => {
+      closed = true;
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(closed).toBe(false);
+    cleanup.resolve();
+    await closing;
   });
 });
