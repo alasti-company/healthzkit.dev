@@ -1,0 +1,25 @@
+apps/docs/adapter/dynamo.mdx
+  s_585e6f0afbe09e::t_c3d64b1436267c 69
+apps/docs/adapter/s3.mdx
+  s_585e6f0afbe09e::t_126e9bbbdca786 69
+packages/dynamo/README.md
+  s_585e6f0afbe09e::t_fd72568ad57511 84
+packages/s3/README.md
+  s_585e6f0afbe09e::t_8682189851b146 84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f21f09766accfe68f7fdfa190a0f1048de67ea10",
+  "prompts": {},
+  "sessions": {
+    "s_585e6f0afbe09e": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-7bc392ae-383d-414c-aa54-62e48643bd23",
+        "model": "unknown"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
