@@ -1,6 +1,6 @@
 # @healthzkit/s3
 
-Amazon S3 **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-s3`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/)**. Successful checks call `ListBuckets` and return `ok` with `metadata.latencyMs`, `metadata.bucketCount`, and any fields from an optional `metadata` hook. Failed checks return `fail` with the caught error.
+Amazon S3 **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-s3`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/)**. Successful checks call `ListBuckets` and return `ok` with `metadata.latencyMs` and `metadata.bucketCount`. Failed checks return `fail` with the caught error.
 
 ## Install
 
@@ -20,9 +20,9 @@ npm install @healthzkit/s3 healthzkit @aws-sdk/client-s3
 
 Both factories accept `BaseS3Options`:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) that adds result metadata. The adapter's `latencyMs` and `bucketCount` take precedence over matching hook fields. |
 
 Pass either `config` or an existing `client`. Use the client or configuration for your SDK version.
 
@@ -81,7 +81,7 @@ Uses the v2 `S3` client and `listBuckets()`.
 
 ### Config
 
-The adapter lazily imports `aws-sdk`, constructs `new AWS.S3(config)` once, and reuses it across checks.
+The adapter loads `aws-sdk` and creates a client with `new AWS.S3(config)` on demand. Later checks reuse the cached client.
 
 ```ts
 import { createHealthKit } from "healthzkit";

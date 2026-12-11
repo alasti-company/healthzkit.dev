@@ -1,6 +1,6 @@
 # @healthzkit/dynamo
 
-Amazon DynamoDB **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs` plus any fields from an optional `metadata` hook. Failed checks return `fail` with the caught error.
+Amazon DynamoDB **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs`. Failed checks return `fail` with the caught error.
 
 ## Install
 
@@ -20,9 +20,9 @@ npm install @healthzkit/dynamo healthzkit @aws-sdk/client-dynamodb
 
 Both factories accept `BaseDynamoOptions`:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) that adds result metadata. The adapter's `latencyMs` takes precedence over matching hook fields. |
 
 Pass either `config` or an existing `client`. Use the client or configuration for your SDK version.
 
@@ -81,7 +81,7 @@ Uses the v2 `DynamoDB` client and `listTables({ Limit: 1 })`.
 
 ### Config
 
-The adapter lazily imports `aws-sdk`, constructs `new AWS.DynamoDB(config)` once, and reuses it across checks.
+The adapter loads `aws-sdk` and creates a client with `new AWS.DynamoDB(config)` on demand. Later checks reuse the cached client.
 
 ```ts
 import { createHealthKit } from "healthzkit";
