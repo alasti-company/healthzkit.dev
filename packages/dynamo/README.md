@@ -71,7 +71,11 @@ const adapter = dynamoV3Adapter({
 
 `dynamoV2Adapter` and its option types, including `DynamoV2AdapterOptions`, are deprecated and will be removed in a future major release. Existing integrations can still use `aws-sdk` v2. To migrate, use `dynamoV3Adapter` with `DynamoV3AdapterOptions`. Pass AWS SDK v3 configuration or supply an existing `DynamoDBClient`.
 
-**Peer:** `aws-sdk` ≥ 2.
+The v2 examples require the optional `aws-sdk` peer. To add it to an existing integration, run the following command.
+
+```bash
+npm install aws-sdk@2
+```
 
 Uses the v2 `DynamoDB` client and `listTables({ Limit: 1 })`.
 

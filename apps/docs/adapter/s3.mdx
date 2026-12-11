@@ -71,7 +71,11 @@ const adapter = s3V3Adapter({
 
 `s3V2Adapter` and its option types, including `S3V2AdapterOptions`, are deprecated and will be removed in a future major release. Existing integrations can still use `aws-sdk` v2. To migrate, use `s3V3Adapter` with `S3V3AdapterOptions`. Pass AWS SDK v3 configuration or supply an existing `S3Client`.
 
-**Peer:** `aws-sdk` >= 2.
+The v2 examples require the optional `aws-sdk` peer. To add it to an existing integration, run the following command.
+
+```bash
+pnpm add aws-sdk@2
+```
 
 Uses the v2 **`S3`** client and **`listBuckets()`**.
 
