@@ -1,0 +1,23 @@
+.changeset/describe-startup-probes.md
+  s_d491b129516725::t_1274bd6246bf95 1-5
+apps/docs/guide/introduction.mdx
+  s_d491b129516725::t_1274bd6246bf95 3,6,14,54-60,66-68,74
+packages/healthzkit/package.json
+  s_d491b129516725::t_1274bd6246bf95 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c2ddb44abe8372d9f2f27d58e6c874d355c0e747",
+  "prompts": {},
+  "sessions": {
+    "s_d491b129516725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26497-1358-7e63-84bb-2ac0a80ecf98",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
