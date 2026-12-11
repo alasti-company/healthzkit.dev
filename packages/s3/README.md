@@ -1,27 +1,20 @@
 # @healthzkit/s3
 
-Amazon S3 **healthzkit** `HealthAdapter` helpers for AWS SDK v2 **[`aws-sdk`](https://github.com/aws/aws-sdk-js)** and v3 **[`@aws-sdk/client-s3`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/)**. Successful checks call `ListBuckets` and return `ok` with `metadata.latencyMs`, `metadata.bucketCount`, plus any fields from an optional `metadata` hook; failures return `fail` with the caught error.
+Amazon S3 **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-s3`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/)**. Successful checks call `ListBuckets` and return `ok` with `metadata.latencyMs`, `metadata.bucketCount`, and any fields from an optional `metadata` hook. Failed checks return `fail` with the caught error.
 
 ## Install
 
 ```bash
-npm install @healthzkit/s3 healthzkit
-# plus one of:
-npm install aws-sdk
-npm install @aws-sdk/client-s3
+npm install @healthzkit/s3 healthzkit @aws-sdk/client-s3
 ```
-
-Both SDKs are optional peers—install only the one you use.
 
 ## Package entrypoints
 
-| Import              | Exports                                        |
-| ------------------- | ---------------------------------------------- |
-| `@healthzkit/s3`    | `s3V2Adapter`, `s3V3Adapter`, and option types |
-| `@healthzkit/s3/v2` | `s3V2Adapter` only                             |
-| `@healthzkit/s3/v3` | `s3V3Adapter` only                             |
-
-Use subpath imports when you want to avoid pulling the unused SDK into your bundle analysis path.
+| Import              | Exports                                             |
+| ------------------- | --------------------------------------------------- |
+| `@healthzkit/s3`    | Both factories and their option types listed below  |
+| `@healthzkit/s3/v3` | `s3V3Adapter` and `S3V3AdapterOptions`              |
+| `@healthzkit/s3/v2` | `s3V2Adapter` and `S3V2AdapterOptions` (deprecated) |
 
 ## Shared options
 
@@ -31,13 +24,56 @@ Both factories accept `BaseS3Options`:
 | ---------- | ----------------------------------------------------------------------------------------------------- |
 | `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
-Pass either `config` or an existing `client` (not both). The shape depends on the adapter (see below).
+Pass either `config` or an existing `client`. Use the client or configuration for your SDK version.
 
-## `s3V2Adapter` (`aws-sdk`)
+## `s3V3Adapter` (`@aws-sdk/client-s3`)
+
+**Peer:** `@aws-sdk/client-s3` ≥ 3.
+
+Uses `S3Client` and `ListBucketsCommand`. Use this adapter for new code.
+
+### Config
+
+The adapter lazily imports `@aws-sdk/client-s3`, constructs `new S3Client(config)` once, and reuses it across checks.
+
+```ts
+import { createHealthKit } from "healthzkit";
+import { s3V3Adapter } from "@healthzkit/s3/v3";
+
+const kit = createHealthKit({
+  checks: [
+    {
+      name: "s3",
+      type: ["readiness"],
+      adapter: s3V3Adapter({
+        config: { region: process.env.AWS_REGION ?? "us-east-1" },
+      }),
+    },
+  ],
+});
+```
+
+### Existing client
+
+```ts
+import { S3Client } from "@aws-sdk/client-s3";
+import { s3V3Adapter } from "@healthzkit/s3";
+
+const client = new S3Client({ region: "us-east-1" });
+
+const adapter = s3V3Adapter({
+  client,
+  metadata: async () => ({ sdk: "v3" }),
+});
+```
+
+## AWS SDK v2 (deprecated)
+
+`s3V2Adapter` and its option types, including `S3V2AdapterOptions`, are deprecated and will be removed in a future major release. Existing integrations can still use `aws-sdk` v2. To migrate, use `s3V3Adapter` with `S3V3AdapterOptions`. Pass AWS SDK v3 configuration or supply an existing `S3Client`.
 
 **Peer:** `aws-sdk` ≥ 2.
 
-Uses the v2 `S3` client and `listBuckets()`. Suitable for legacy services still on AWS SDK for JavaScript v2.
+Uses the v2 `S3` client and `listBuckets()`.
 
 ### Config
 
@@ -74,38 +110,6 @@ const adapter = s3V2Adapter({
 });
 ```
 
-## `s3V3Adapter` (`@aws-sdk/client-s3`)
-
-**Peer:** `@aws-sdk/client-s3` ≥ 3.
-
-Uses `S3Client` and `ListBucketsCommand`. Prefer this for new code on AWS SDK for JavaScript v3.
-
-### Config
-
-The adapter lazily imports `@aws-sdk/client-s3`, constructs `new S3Client(config)` once, and reuses it across checks.
-
-```ts
-import { s3V3Adapter } from "@healthzkit/s3/v3";
-
-const adapter = s3V3Adapter({
-  config: { region: process.env.AWS_REGION ?? "us-east-1" },
-});
-```
-
-### Existing client
-
-```ts
-import { S3Client } from "@aws-sdk/client-s3";
-import { s3V3Adapter } from "@healthzkit/s3";
-
-const client = new S3Client({ region: "us-east-1" });
-
-const adapter = s3V3Adapter({
-  client,
-  metadata: async () => ({ sdk: "v3" }),
-});
-```
-
 ## Check result
 
 On success:
@@ -121,7 +125,7 @@ On failure, `status` is `"fail"` and `error` is set (see [healthzkit](https://gi
 
 ## Scheduling
 
-For S3 buckets that should not be queried on every probe, pair these adapters with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
+For S3 buckets that should not be queried on every check, pair these adapters with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
 
 ## Development
 

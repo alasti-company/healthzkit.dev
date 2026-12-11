@@ -1,27 +1,20 @@
 # @healthzkit/dynamo
 
-Amazon DynamoDB **healthzkit** `HealthAdapter` helpers for AWS SDK v2 **[`aws-sdk`](https://github.com/aws/aws-sdk-js)** and v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs` plus any fields from an optional `metadata` hook; failures return `fail` with the caught error.
+Amazon DynamoDB **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs` plus any fields from an optional `metadata` hook. Failed checks return `fail` with the caught error.
 
 ## Install
 
 ```bash
-npm install @healthzkit/dynamo healthzkit
-# plus one of:
-npm install aws-sdk
-npm install @aws-sdk/client-dynamodb
+npm install @healthzkit/dynamo healthzkit @aws-sdk/client-dynamodb
 ```
-
-Both SDKs are optional peers—install only the one you use.
 
 ## Package entrypoints
 
-| Import                  | Exports                                                |
-| ----------------------- | ------------------------------------------------------ |
-| `@healthzkit/dynamo`    | `dynamoV2Adapter`, `dynamoV3Adapter`, and option types |
-| `@healthzkit/dynamo/v2` | `dynamoV2Adapter` only                                 |
-| `@healthzkit/dynamo/v3` | `dynamoV3Adapter` only                                 |
-
-Use subpath imports when you want to avoid pulling the unused SDK into your bundle analysis path.
+| Import                  | Exports                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| `@healthzkit/dynamo`    | Both factories and their option types listed below          |
+| `@healthzkit/dynamo/v3` | `dynamoV3Adapter` and `DynamoV3AdapterOptions`              |
+| `@healthzkit/dynamo/v2` | `dynamoV2Adapter` and `DynamoV2AdapterOptions` (deprecated) |
 
 ## Shared options
 
@@ -31,13 +24,56 @@ Both factories accept `BaseDynamoOptions`:
 | ---------- | ----------------------------------------------------------------------------------------------------- |
 | `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
-Pass either `config` or an existing `client` (not both). The shape depends on the adapter (see below).
+Pass either `config` or an existing `client`. Use the client or configuration for your SDK version.
 
-## `dynamoV2Adapter` (`aws-sdk`)
+## `dynamoV3Adapter` (`@aws-sdk/client-dynamodb`)
+
+**Peer:** `@aws-sdk/client-dynamodb` ≥ 3.
+
+Uses `DynamoDBClient` and `ListTablesCommand` with `Limit: 1`. Use this adapter for new code.
+
+### Config
+
+The adapter lazily imports `@aws-sdk/client-dynamodb`, constructs `new DynamoDBClient(config)` once, and reuses it across checks.
+
+```ts
+import { createHealthKit } from "healthzkit";
+import { dynamoV3Adapter } from "@healthzkit/dynamo/v3";
+
+const kit = createHealthKit({
+  checks: [
+    {
+      name: "dynamodb",
+      type: ["readiness"],
+      adapter: dynamoV3Adapter({
+        config: { region: process.env.AWS_REGION ?? "us-east-1" },
+      }),
+    },
+  ],
+});
+```
+
+### Existing client
+
+```ts
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { dynamoV3Adapter } from "@healthzkit/dynamo";
+
+const client = new DynamoDBClient({ region: "us-east-1" });
+
+const adapter = dynamoV3Adapter({
+  client,
+  metadata: async () => ({ sdk: "v3" }),
+});
+```
+
+## AWS SDK v2 (deprecated)
+
+`dynamoV2Adapter` and its option types, including `DynamoV2AdapterOptions`, are deprecated and will be removed in a future major release. Existing integrations can still use `aws-sdk` v2. To migrate, use `dynamoV3Adapter` with `DynamoV3AdapterOptions`. Pass AWS SDK v3 configuration or supply an existing `DynamoDBClient`.
 
 **Peer:** `aws-sdk` ≥ 2.
 
-Uses the v2 `DynamoDB` client and `listTables({ Limit: 1 })`. Suitable for legacy services still on AWS SDK for JavaScript v2.
+Uses the v2 `DynamoDB` client and `listTables({ Limit: 1 })`.
 
 ### Config
 
@@ -74,38 +110,6 @@ const adapter = dynamoV2Adapter({
 });
 ```
 
-## `dynamoV3Adapter` (`@aws-sdk/client-dynamodb`)
-
-**Peer:** `@aws-sdk/client-dynamodb` ≥ 3.
-
-Uses `DynamoDBClient` and `ListTablesCommand` with `Limit: 1`. Prefer this for new code on AWS SDK for JavaScript v3.
-
-### Config
-
-The adapter lazily imports `@aws-sdk/client-dynamodb`, constructs `new DynamoDBClient(config)` once, and reuses it across checks.
-
-```ts
-import { dynamoV3Adapter } from "@healthzkit/dynamo/v3";
-
-const adapter = dynamoV3Adapter({
-  config: { region: process.env.AWS_REGION ?? "us-east-1" },
-});
-```
-
-### Existing client
-
-```ts
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { dynamoV3Adapter } from "@healthzkit/dynamo";
-
-const client = new DynamoDBClient({ region: "us-east-1" });
-
-const adapter = dynamoV3Adapter({
-  client,
-  metadata: async () => ({ sdk: "v3" }),
-});
-```
-
 ## Check result
 
 On success:
@@ -121,7 +125,7 @@ On failure, `status` is `"fail"` and `error` is set (see [healthzkit](https://gi
 
 ## Scheduling
 
-For DynamoDB tables that should not be queried on every probe, pair these adapters with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
+For DynamoDB tables that should not be queried on every check, pair these adapters with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
 
 ## Development
 
