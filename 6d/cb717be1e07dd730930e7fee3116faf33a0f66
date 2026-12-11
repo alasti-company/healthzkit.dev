@@ -1,0 +1,25 @@
+packages/dynamo/README.md
+  s_a0ec2802902443::t_8df353134679c2 74-78
+packages/s3/README.md
+  s_a0ec2802902443::t_8df353134679c2 74-78
+apps/docs/adapter/s3.mdx
+  s_a0ec2802902443::t_8df353134679c2 74-78
+apps/docs/adapter/dynamo.mdx
+  s_a0ec2802902443::t_8df353134679c2 74-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6dcb717be1e07dd730930e7fee3116faf33a0f66",
+  "prompts": {},
+  "sessions": {
+    "s_a0ec2802902443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-29bb-7e01-a181-b3562ab4a7f2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
