@@ -81,7 +81,7 @@ On failure, `status` is `"fail"` and `error` is set (see [healthzkit](https://gi
 
 ## Scheduling
 
-For DynamoDB tables that should not be queried on every probe, pair this adapter with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
+For DynamoDB tables that should not be queried on every check, pair this adapter with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
 
 ## Development
 
