@@ -30,6 +30,7 @@ function setup(settleOnAbort = true) {
   return {
     adapter,
     operation,
+    sendCommand,
     abort,
     quit,
     connect,
@@ -172,6 +173,6 @@ describe("node-redis cancellation", () => {
 
     await closing;
     expect(state.quit).not.toHaveBeenCalled();
-    expect(await state.operation()).toBe("PONG");
+    expect(await state.sendCommand(["PING"])).toBe("PONG");
   });
 });

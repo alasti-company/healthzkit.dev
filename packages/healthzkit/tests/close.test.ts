@@ -219,16 +219,6 @@ describe("terminal close", () => {
       vi.useFakeTimers();
       let signal: AbortSignal | undefined;
       let releaseConnection!: () => void;
-      const client = {
-        closed: false,
-        query: vi.fn(async () => {
-          if (client.closed) throw new Error("client closed");
-          return "ok";
-        }),
-        end: vi.fn(() => {
-          client.closed = true;
-        }),
-      };
       const onAbort = vi.fn();
       const dispose = vi.fn();
       const check = vi.fn((context?: CheckContext) => {
@@ -287,8 +277,6 @@ describe("terminal close", () => {
       expect(result.checks.db.error).toBe("HealthKit is closing");
       await closing;
       expect(dispose).toHaveBeenCalledOnce();
-      expect(client.end).not.toHaveBeenCalled();
-      expect(await client.query()).toBe("ok");
     },
   );
 
