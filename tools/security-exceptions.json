@@ -1,10 +1,1 @@
-[
-  {
-    "advisory": "GHSA-j965-2qgj-vjmq",
-    "package": "aws-sdk",
-    "version": "2.1693.0",
-    "paths": ["packages__dynamo>aws-sdk", "packages__s3>aws-sdk"],
-    "reviewBy": "2027-02-01",
-    "reason": "AWS marks this as an informational advisory with no patch: the SDK v2 region field is behaving as designed, and v2 is end of support. Retained only to test the optional v2 compatibility adapter with trusted test configuration. Prefer v3 for consumers; remove when v2 support is retired."
-  }
-]
+[]

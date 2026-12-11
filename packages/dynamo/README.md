@@ -1,94 +1,54 @@
 # @healthzkit/dynamo
 
-Amazon DynamoDB **healthzkit** `HealthAdapter` helpers for AWS SDK v2 **[`aws-sdk`](https://github.com/aws/aws-sdk-js)** and v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs` plus any fields from an optional `metadata` hook; failures return `fail` with the caught error.
+Amazon DynamoDB **healthzkit** `HealthAdapter` for AWS SDK v3 **[`@aws-sdk/client-dynamodb`](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/dynamodb/)**. Successful checks call `ListTables` with `Limit: 1` and return `ok` with `metadata.latencyMs` plus any fields from an optional `metadata` hook; failures return `fail` with the caught error.
 
 ## Install
 
 ```bash
-npm install @healthzkit/dynamo healthzkit
-# plus one of:
-npm install aws-sdk
-npm install @aws-sdk/client-dynamodb
+npm install @healthzkit/dynamo healthzkit @aws-sdk/client-dynamodb
 ```
 
-Both SDKs are optional peers—install only the one you use.
+`@aws-sdk/client-dynamodb` ≥ 3 is an optional peer. Install it when you use this adapter.
 
 ## Package entrypoints
 
-| Import                  | Exports                                                |
-| ----------------------- | ------------------------------------------------------ |
-| `@healthzkit/dynamo`    | `dynamoV2Adapter`, `dynamoV3Adapter`, and option types |
-| `@healthzkit/dynamo/v2` | `dynamoV2Adapter` only                                 |
-| `@healthzkit/dynamo/v3` | `dynamoV3Adapter` only                                 |
+| Import                  | Exports                                        |
+| ----------------------- | ---------------------------------------------- |
+| `@healthzkit/dynamo`    | `dynamoV3Adapter` and `DynamoV3AdapterOptions` |
+| `@healthzkit/dynamo/v3` | `dynamoV3Adapter` and `DynamoV3AdapterOptions` |
 
-Use subpath imports when you want to avoid pulling the unused SDK into your bundle analysis path.
-
-## Shared options
-
-Both factories accept `BaseDynamoOptions`:
+## Options
 
 | Option     | Description                                                                                           |
 | ---------- | ----------------------------------------------------------------------------------------------------- |
 | `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
-Pass either `config` or an existing `client` (not both). The shape depends on the adapter (see below).
-
-## `dynamoV2Adapter` (`aws-sdk`)
-
-**Peer:** `aws-sdk` ≥ 2.
-
-Uses the v2 `DynamoDB` client and `listTables({ Limit: 1 })`. Suitable for legacy services still on AWS SDK for JavaScript v2.
-
-### Config
-
-The adapter lazily imports `aws-sdk`, constructs `new AWS.DynamoDB(config)` once, and reuses it across checks.
-
-```ts
-import { createHealthKit } from "healthzkit";
-import { dynamoV2Adapter } from "@healthzkit/dynamo";
-
-const kit = createHealthKit({
-  checks: [
-    {
-      name: "dynamodb",
-      type: ["readiness"],
-      adapter: dynamoV2Adapter({
-        config: { region: process.env.AWS_REGION ?? "us-east-1" },
-      }),
-    },
-  ],
-});
-```
-
-### Existing client
-
-```ts
-import AWS from "aws-sdk";
-import { dynamoV2Adapter } from "@healthzkit/dynamo/v2";
-
-const client = new AWS.DynamoDB({ region: "us-east-1" });
-
-const adapter = dynamoV2Adapter({
-  client,
-  metadata: () => ({ sdk: "v2" }),
-});
-```
+Pass either `config` or an existing `client` (not both).
 
 ## `dynamoV3Adapter` (`@aws-sdk/client-dynamodb`)
 
 **Peer:** `@aws-sdk/client-dynamodb` ≥ 3.
 
-Uses `DynamoDBClient` and `ListTablesCommand` with `Limit: 1`. Prefer this for new code on AWS SDK for JavaScript v3.
+Uses `DynamoDBClient` and `ListTablesCommand` with `Limit: 1`.
 
 ### Config
 
 The adapter lazily imports `@aws-sdk/client-dynamodb`, constructs `new DynamoDBClient(config)` once, and reuses it across checks.
 
 ```ts
+import { createHealthKit } from "healthzkit";
 import { dynamoV3Adapter } from "@healthzkit/dynamo/v3";
 
-const adapter = dynamoV3Adapter({
-  config: { region: process.env.AWS_REGION ?? "us-east-1" },
+const kit = createHealthKit({
+  checks: [
+    {
+      name: "dynamodb",
+      type: ["readiness"],
+      adapter: dynamoV3Adapter({
+        config: { region: process.env.AWS_REGION ?? "us-east-1" },
+      }),
+    },
+  ],
 });
 ```
 
@@ -121,7 +81,7 @@ On failure, `status` is `"fail"` and `error` is set (see [healthzkit](https://gi
 
 ## Scheduling
 
-For DynamoDB tables that should not be queried on every probe, pair these adapters with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
+For DynamoDB tables that should not be queried on every probe, pair this adapter with a **`schedule`** on the check so readiness reads cached results. See the **Scheduling** section in the `healthzkit` README.
 
 ## Development
 
@@ -138,12 +98,9 @@ See the repo root `AGENTS.md` for Vite+ / `vp` conventions.
 ## Cancellation and timeouts
 
 The adapter consumes `CheckContext.signal` when Healthzkit reaches a check deadline.
-AWS SDK v3 receives it as `send(command, { abortSignal })`. AWS SDK v2 aborts
-only the returned request and removes the abort listener when that request settles.
-Neither path destroys the client, so you can keep sharing it with your application.
-For additional bounds, configure SDK v3's `requestHandler` connection/request
-(or socket) timeouts and `maxAttempts`, or SDK v2's `httpOptions.connectTimeout`,
-`httpOptions.timeout`, and `maxRetries`.
+AWS SDK v3 receives it as `send(command, { abortSignal })`. Cancellation does not
+destroy the client, so you can keep sharing it with your application. For additional
+bounds, configure `requestHandler` connection/request (or socket) timeouts and `maxAttempts`.
 
 Calling `check()` without context still works. Cancellation is cooperative: a
 custom transport or metadata hook can keep work pending. Healthzkit retains
@@ -156,4 +113,4 @@ and [scheduling](https://healthzkit.dev/guide/scheduling).
 
 ## Resource ownership
 
-When you pass `config` to an AWS SDK v3 adapter, disposal calls `destroy()` on the constructed client, including its request handler and any agents owned by that handler. Passing `config.requestHandler` (including handler options with custom agents) transfers their shutdown lifecycle to that client. To retain ownership of a shared handler or agent, construct the AWS client yourself and pass `client`; the adapter never destroys supplied clients.
+When you pass `config`, disposal calls `destroy()` on the constructed client, including its request handler and any agents owned by that handler. Passing `config.requestHandler` (including handler options with custom agents) transfers their shutdown lifecycle to that client. To retain ownership of a shared handler or agent, construct the AWS client yourself and pass `client`; the adapter never destroys supplied clients.

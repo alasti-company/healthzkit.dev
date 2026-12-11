@@ -1,7 +1,7 @@
 {
   "name": "@healthzkit/s3",
   "version": "0.1.0",
-  "description": "S3 health-check adapters for healthzkit (AWS SDK v2 and v3).",
+  "description": "S3 health-check adapter for healthzkit (AWS SDK v3).",
   "keywords": [
     "aws",
     "health-check",
@@ -33,7 +33,6 @@
   "type": "module",
   "exports": {
     ".": "./dist/index.mjs",
-    "./v2": "./dist/v2.mjs",
     "./v3": "./dist/v3.mjs",
     "./package.json": "./package.json"
   },
@@ -53,21 +52,16 @@
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",
     "@types/node": "catalog:",
-    "aws-sdk": "2.1693.0",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@aws-sdk/client-s3": ">=3.0.0",
-    "aws-sdk": ">=2.0.0"
+    "@aws-sdk/client-s3": ">=3.0.0"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
-      "optional": true
-    },
-    "aws-sdk": {
       "optional": true
     }
   },
