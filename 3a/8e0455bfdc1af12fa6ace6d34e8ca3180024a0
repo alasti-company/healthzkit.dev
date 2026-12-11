@@ -1,0 +1,38 @@
+packages/s3/src/v2.ts
+  s_a0ec2802902443::t_2b935f7b017976 8,14,20,23
+packages/dynamo/src/v2.ts
+  s_a0ec2802902443::t_2b935f7b017976 8,14,20,25
+packages/dynamo/README.md
+  s_a0ec2802902443::t_cd564653ab8e91 3
+  s_a0ec2802902443::t_1431ba8e4bc52e 13-16,27,48,72
+  s_a0ec2802902443::t_4a263b4b0a026c 8,17,29,31,33,37,41,59-60,62,64,66,70,74-76,80,83-84,86-95,102-103,105,107,109,128
+apps/docs/adapter/dynamo.mdx
+  s_a0ec2802902443::t_cd564653ab8e91 6
+  s_a0ec2802902443::t_1431ba8e4bc52e 3,8,11,16-17,27,29,31,33,37,41,48,59-60,62,64,66,70,72,74-76,80,83-84,86-95,102-103,105,107,109,115
+packages/s3/README.md
+  s_a0ec2802902443::t_1431ba8e4bc52e 13-16,27,48,72
+  s_a0ec2802902443::t_cd564653ab8e91 3
+  s_a0ec2802902443::t_4a263b4b0a026c 8,17,29,31,33,37,41,59-60,62,64,66,70,74-76,80,83-84,86-95,102-103,105,107,109,128
+apps/docs/adapter/s3.mdx
+  s_a0ec2802902443::t_1431ba8e4bc52e 27,48,72
+  s_a0ec2802902443::t_4a263b4b0a026c 3,8,11,16-17,29,31,33,37,41,59-60,62,64,66,70,74-76,80,83-84,86-95,102-103,105,107,109,115
+  s_a0ec2802902443::t_cd564653ab8e91 6
+.changeset/deprecate-aws-sdk-v2.md
+  s_a0ec2802902443::t_2b935f7b017976 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3a8e0455bfdc1af12fa6ace6d34e8ca3180024a0",
+  "prompts": {},
+  "sessions": {
+    "s_a0ec2802902443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-29bb-7e01-a181-b3562ab4a7f2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kourosh Alasti <coding@kouroshalasti.com>"
+    }
+  }
+}
