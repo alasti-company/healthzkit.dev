@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/dynamo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "DynamoDB health-check adapter for healthzkit (AWS SDK v3).",
   "keywords": [
     "aws",

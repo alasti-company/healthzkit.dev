@@ -1,6 +1,6 @@
 {
   "name": "healthzkit",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Framework-agnostic Kubernetes liveness, readiness, and startup probes for Node.js. Parallel checks, status rollup, HTTP mapping, and optional scheduling.",
   "keywords": [
     "express",
