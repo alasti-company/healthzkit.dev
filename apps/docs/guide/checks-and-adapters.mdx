@@ -29,7 +29,7 @@ Thrown errors from `adapter.check()` are treated as **`fail`**, with the error m
 
 ## Deadlines and cancellation
 
-Healthzkit calls `check(context?: CheckContext)`, where `context.signal` is an `AbortSignal` that aborts when the check deadline expires. Existing zero-argument adapters continue to work. You can pass the signal to an API that supports cancellation:
+Healthzkit calls `check(context?: CheckContext)`, where `context.signal` is an `AbortSignal` that aborts when the check deadline expires or when `close()` starts. Existing zero-argument adapters continue to work. You can pass the signal to an API that supports cancellation:
 
 ```ts
 import type { HealthAdapter } from "healthzkit";

@@ -260,6 +260,10 @@ export class Scheduler {
     }
   }
 
+  abort(reason: unknown): void {
+    this.executor.abort(reason);
+  }
+
   async settle(): Promise<void> {
     await this.executor.settle();
   }

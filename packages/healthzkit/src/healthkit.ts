@@ -90,7 +90,7 @@ export class HealthKit {
     this.started = false;
   }
 
-  /** Terminal shutdown: wait for underlying checks, then attempt every adapter's cleanup. */
+  /** Terminal shutdown: abort in-flight checks, wait for them to settle, then attempt every adapter's cleanup. */
   close(): Promise<void> {
     if (this.closing) return this.closing;
     // Defer cleanup so the terminal flag is set before any user callback can run.
@@ -108,6 +108,7 @@ export class HealthKit {
       if (errors.length) throw new AggregateError(errors, "HealthKit adapter cleanup failed");
     });
     this.scheduler.stopTimers();
+    this.scheduler.abort(new Error("HealthKit is closing"));
     return this.closing;
   }
 

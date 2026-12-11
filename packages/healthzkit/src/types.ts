@@ -9,7 +9,7 @@ export interface AdapterResult {
 }
 
 export interface CheckContext {
-  /** Aborted when the check deadline expires. Cancellation is cooperative. */
+  /** Aborted when the check deadline expires or when HealthKit.close() starts. Cancellation is cooperative. */
   signal: AbortSignal;
 }
 

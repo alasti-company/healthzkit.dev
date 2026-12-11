@@ -138,4 +138,40 @@ describe("node-redis cancellation", () => {
       }
     },
   );
+
+  test("kit.close() aborts an in-flight command and leaves a supplied client usable", async () => {
+    const state = setup(true);
+    await state.adapter.check();
+    state.operation.mockClear();
+    state.hang();
+
+    const kit = createHealthKit({
+      checks: [
+        {
+          name: "redis",
+          type: ["readiness"],
+          timeout: 60_000,
+          adapter: state.adapter,
+        },
+      ],
+    });
+
+    const pending = kit.checkReadiness();
+    await vi.waitFor(() => expect(state.operation).toHaveBeenCalledOnce());
+    expect(state.signal?.aborted).toBe(false);
+
+    const closing = kit.close();
+    expect(state.signal?.aborted).toBe(true);
+    expect(state.signal?.reason).toBeInstanceOf(Error);
+    expect((state.signal!.reason as Error).message).toBe("HealthKit is closing");
+    expect(state.abort).toHaveBeenCalledOnce();
+
+    const result = await pending;
+    expect(result.status).toBe("fail");
+    expect(result.checks.redis.error).toBe("HealthKit is closing");
+
+    await closing;
+    expect(state.quit).not.toHaveBeenCalled();
+    expect(await state.operation()).toBe("PONG");
+  });
 });
