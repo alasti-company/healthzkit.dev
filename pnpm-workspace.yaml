@@ -3,7 +3,6 @@ packages:
   - packages/*
   - tools/*
 allowBuilds:
-  aws-sdk: true
   # better-sqlite3 >= 13 ships prebuilt N-API binaries (prebuilds/) and sets
   # gypfile: false; forcing the build runs node-gyp for nothing and fails on CI.
   better-sqlite3: false
@@ -36,8 +35,6 @@ overrides:
   "ws@>=8.0.0 <8.23.0": 8.23.1
   # pg 8.0.0 (pg-legacy) pins semver 4.3.2. 5.7.3 keeps semver.gte for the native client.
   "pg@8.0.0>semver": 5.7.3
-  # aws-sdk v2 calls uuid.v4(). 11.1.1 is the patched release that still supports require().
-  "aws-sdk>uuid": 11.1.1
   # query-string 7 require()s decode-uri-component. 0.5.1 is ESM-only; the patch adds a CJS entry.
   "decode-uri-component@0.2.2": 0.5.1
   # minio 8.0.7 depends on stream-json 1.x. 3.9.0 changes the JSONL entry; the minio patch follows it.

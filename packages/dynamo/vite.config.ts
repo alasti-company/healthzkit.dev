@@ -9,11 +9,11 @@ export default defineConfig({
     sourcemap: false,
     format: ["esm"],
     clean: true,
-    entry: ["src/index.ts", "src/v2.ts", "src/v3.ts"],
+    entry: ["src/index.ts", "src/v3.ts"],
     treeshake: true,
     minify: true,
     deps: {
-      neverBundle: ["healthzkit", "@aws-sdk/client-dynamodb", "aws-sdk"],
+      neverBundle: ["healthzkit", "@aws-sdk/client-dynamodb"],
     },
   },
   lint: {
