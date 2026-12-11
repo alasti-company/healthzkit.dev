@@ -516,4 +516,53 @@ describe("terminal close", () => {
     await pending;
     await closing;
   });
+
+  test("suppresses telemetry hooks for checks aborted or settling during close", async () => {
+    let signal: AbortSignal | undefined;
+    let firstRun = true;
+    const onCheckComplete = vi.fn();
+    const onStatusChange = vi.fn();
+    const kit = createHealthKit({
+      checks: [
+        {
+          name: "db",
+          type: ["readiness"],
+          timeout: 60_000,
+          adapter: {
+            check: (context) => {
+              if (firstRun) {
+                firstRun = false;
+                return Promise.resolve({ status: "ok" });
+              }
+              signal = context?.signal;
+              return new Promise<AdapterResult>((_resolve, reject) => {
+                context?.signal.addEventListener("abort", () => reject(context.signal.reason), {
+                  once: true,
+                });
+              });
+            },
+          },
+        },
+      ],
+      hooks: { onCheckComplete, onStatusChange },
+    });
+
+    // Establish an "ok" baseline before close starts.
+    expect((await kit.checkReadiness()).status).toBe("ok");
+    expect(onCheckComplete).toHaveBeenCalledOnce();
+    expect(onStatusChange).not.toHaveBeenCalled();
+
+    const pending = kit.checkReadiness();
+    await Promise.resolve();
+    expect(signal).toBeDefined();
+
+    const closing = kit.close();
+    const result = await pending;
+    expect(result.status).toBe("fail");
+    expect(result.checks.db.error).toBe("HealthKit is closing");
+    await closing;
+
+    expect(onCheckComplete).toHaveBeenCalledOnce();
+    expect(onStatusChange).not.toHaveBeenCalled();
+  });
 });
