@@ -59,7 +59,16 @@ for (const specifier of ${JSON.stringify(entrypoints)}) {
   const exports = await import(specifier);
   assert.ok(Object.keys(exports).length > 0, specifier + ' has no runtime exports');
 }
-const { createHealthKit, toFetchResponse } = await import('healthzkit');
+const { createHealthKit, HealthKitCloseTimeoutError, toFetchResponse } = await import('healthzkit');
+let attemptedCleanup = false;
+const boundedKit = createHealthKit({ closeTimeoutMs: 10, checks: [{ name: 'hung-cleanup', type: ['readiness'], adapter: {
+  check: async () => ({ status: 'ok' }),
+  dispose: () => { attemptedCleanup = true; return new Promise(() => {}); },
+} }] });
+const closing = boundedKit.close();
+assert.equal(boundedKit.close(), closing);
+await assert.rejects(closing, error => error instanceof HealthKitCloseTimeoutError && error.timeoutMs === 10);
+assert.equal(attemptedCleanup, true);
 const { httpAdapter } = await import('@healthzkit/http/http');
 const { memoryAdapter, diskAdapter, eventLoopAdapter } = await import('@healthzkit/node');
 assert.equal((await memoryAdapter({ maxBytes: Number.MAX_SAFE_INTEGER }).check()).status, 'ok');
@@ -107,7 +116,12 @@ assert.deepEqual(detectPaas({ VERCEL: '1', FLY_APP_NAME: 'demo' }).map((item) =>
           `import * as entry${index} from ${JSON.stringify(specifier)};\nvoid entry${index};`,
       )
       .join("\n") +
-      `\nimport { createHealthKit, type HealthAdapter } from 'healthzkit';
+      `\nimport { createHealthKit, HealthKitCloseTimeoutError, type HealthAdapter } from 'healthzkit';
+const closeTimeoutMs: number = new HealthKitCloseTimeoutError(10).timeoutMs;
+const boundedClose: Promise<void> = createHealthKit({ checks: [], closeTimeoutMs }).close();
+void boundedClose;
+// @ts-expect-error Close deadlines use milliseconds as numbers.
+createHealthKit({ checks: [], closeTimeoutMs: '10' });
 import { memoryAdapter } from '@healthzkit/node/memory';
 import { diskAdapter } from '@healthzkit/node/disk';
 import { eventLoopAdapter } from '@healthzkit/node/event-loop';

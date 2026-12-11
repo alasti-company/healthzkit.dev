@@ -8,6 +8,7 @@ describe("package entry (src/index.ts)", () => {
     const fromHttp = await import("../src/http.ts");
     expect(fromEntry.createHealthKit).toBe(fromHealthkit.createHealthKit);
     expect(fromEntry.HealthKit).toBe(fromHealthkit.HealthKit);
+    expect(fromEntry.HealthKitCloseTimeoutError).toBe(fromHealthkit.HealthKitCloseTimeoutError);
     expect(fromEntry.toFetchResponse).toBe(fromHttp.toFetchResponse);
     expect(fromEntry.createFetchHandler).toBe(fromHttp.createFetchHandler);
   });

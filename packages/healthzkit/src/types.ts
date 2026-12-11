@@ -15,7 +15,7 @@ export interface CheckContext {
 
 export interface HealthAdapter {
   check(context?: CheckContext): Promise<AdapterResult>;
-  /** Release adapter-owned resources after pending checks settle. Each kit calls this once; make it idempotent for shared adapters and direct disposal. */
+  /** Release adapter-owned resources after pending checks settle or closeTimeoutMs expires. Each kit calls this once; make it idempotent for shared adapters and direct disposal. */
   dispose?(): Promise<void> | void;
 }
 
@@ -123,6 +123,8 @@ export interface DefaultsConfig {
 
 export interface HealthkitConfig {
   checks: CheckConfig[];
+  /** Optional close deadline, integer milliseconds from 1–2_147_483_647. Omit to wait indefinitely. */
+  closeTimeoutMs?: number;
   /** Fire-and-forget callbacks; thrown errors and rejected promises are ignored. */
   hooks?: ObservabilityHooks;
   basePath?: string; // default: "/healthz"
