@@ -5,18 +5,22 @@ import { buildResult, buildErrorResult } from "./shared.ts";
 
 type S3V2 = AWS.S3;
 
+/** @deprecated Use `S3V3AdapterOptions` with an AWS SDK v3 `S3Client`. */
 export interface S3V2AdapterOptionsWithClient extends BaseS3Options<S3V2> {
   client: S3V2;
   config?: never;
 }
 
+/** @deprecated Use `S3V3AdapterOptions` with AWS SDK v3 client configuration. */
 export interface S3V2AdapterOptionsWithConfig extends BaseS3Options<S3V2> {
   config?: AWS.S3.ClientConfiguration;
   client?: never;
 }
 
+/** @deprecated Use `S3V3AdapterOptions` with AWS SDK v3. */
 export type S3V2AdapterOptions = S3V2AdapterOptionsWithClient | S3V2AdapterOptionsWithConfig;
 
+/** @deprecated Use `s3V3Adapter` with AWS SDK v3 (`@aws-sdk/client-s3`). */
 export function s3V2Adapter(options: S3V2AdapterOptions): HealthAdapter {
   let internalClient: S3V2 | null = null;
 

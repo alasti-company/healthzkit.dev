@@ -5,20 +5,24 @@ import { buildResult, buildErrorResult } from "./shared.ts";
 
 type DynamoDB = AWS.DynamoDB;
 
+/** @deprecated Use `DynamoV3AdapterOptions` with an AWS SDK v3 `DynamoDBClient`. */
 export interface DynamoV2AdapterOptionsWithClient extends BaseDynamoOptions<DynamoDB> {
   client: DynamoDB;
   config?: never;
 }
 
+/** @deprecated Use `DynamoV3AdapterOptions` with AWS SDK v3 client configuration. */
 export interface DynamoV2AdapterOptionsWithConfig extends BaseDynamoOptions<DynamoDB> {
   config?: AWS.DynamoDB.ClientConfiguration;
   client?: never;
 }
 
+/** @deprecated Use `DynamoV3AdapterOptions` with AWS SDK v3. */
 export type DynamoV2AdapterOptions =
   | DynamoV2AdapterOptionsWithClient
   | DynamoV2AdapterOptionsWithConfig;
 
+/** @deprecated Use `dynamoV3Adapter` with AWS SDK v3 (`@aws-sdk/client-dynamodb`). */
 export function dynamoV2Adapter(options: DynamoV2AdapterOptions): HealthAdapter {
   let internalClient: DynamoDB | null = null;
 
