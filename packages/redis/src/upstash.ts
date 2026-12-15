@@ -27,6 +27,11 @@ export type UpstashAdapterOptions =
 
 export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
   let internalClient: UpstashRedis | null = null;
+  const owned = "url" in options && Boolean(options.url);
+  // The owned client reads this on every request. A plain client `signal` turns an
+  // abort into a fake "Aborted" response; the function form rejects with the reason.
+  let currentSignal: AbortSignal | undefined;
+  const unbounded = new AbortController().signal;
 
   async function getClient(): Promise<UpstashRedis> {
     if ("url" in options && options.url) {
@@ -35,6 +40,7 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
         internalClient = new Redis({
           url: options.url,
           token: options.token,
+          signal: () => currentSignal ?? unbounded,
         });
       }
 
@@ -50,8 +56,12 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
 
   return {
     async check(context): Promise<AdapterResult> {
+      const signal = owned ? context?.signal : undefined;
+      if (owned) currentSignal = signal;
       try {
+        signal?.throwIfAborted();
         const client = await getClient();
+        signal?.throwIfAborted();
         const start = Date.now();
 
         if (options.command && options.command !== DEFAULT_COMMAND) {
@@ -61,16 +71,20 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
           await client.ping();
         }
 
+        signal?.throwIfAborted();
         const latencyMs = Date.now() - start;
 
         const metadataResult = options.metadata
           ? (options.metadata as MetadataFn<UpstashRedis>)(client, context?.signal)
           : undefined;
         const metadata = metadataResult instanceof Promise ? await metadataResult : metadataResult;
+        signal?.throwIfAborted();
 
         return buildResult(latencyMs, metadata);
       } catch (error) {
-        return buildErrorResult(error);
+        return buildErrorResult(signal?.aborted ? signal.reason : error);
+      } finally {
+        if (owned && currentSignal === signal) currentSignal = undefined;
       }
     },
   };
