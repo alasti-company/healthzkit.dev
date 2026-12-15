@@ -23,6 +23,7 @@ export HEALTHZKIT_ELASTICSEARCH_URL=http://127.0.0.1:59200
 export HEALTHZKIT_MEMCACHED_URL=127.0.0.1:51211
 export HEALTHZKIT_MINIO_URL=http://healthzkit:healthzkit-secret@127.0.0.1:59000
 export HEALTHZKIT_VALKEY_URL=redis://127.0.0.1:56380
+export HEALTHZKIT_LOCALSTACK_URL='http://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI%2FK7MDENG%2FbPxRfiCYEXAMPLEKEY@127.0.0.1:54566'
 vp run --no-cache test:integration
 ```
 
@@ -35,6 +36,13 @@ To run a subset, start only its services and pass package names:
 ```bash
 docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180 rabbitmq kafka mysql mongo
 vp run --no-cache test:integration rabbitmq kafka mysql mongo
+```
+
+The AWS SDK v3 suites share one LocalStack service:
+
+```bash
+docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180 localstack
+vp run --no-cache test:integration s3 sqs dynamo
 ```
 
 The Node runner sets `HEALTHZKIT_INTEGRATION=1` on Windows and Unix, disables nested
@@ -62,6 +70,9 @@ be reachable from the host running tests. Compose's external listener is fixed t
 | Memcached 1.6 Alpine                   | `memcached` 2, `memjs` 1                 | Repeated probes, unknown-command error, supplied client survives `kit.close()`, owned client closes, refused connection                              |
 | Silo `RELEASE.2026-12-07T07-00-00Z`    | `minio` 8                                | Repeated bucket lists, missing-bucket error, supplied client and agent survive `kit.close()`, owned agent is destroyed, refused connection           |
 | Valkey 8 Alpine                        | `iovalkey` 0.4                           | Repeated probes, command error, supplied client survives `kit.close()`, owned client disconnects, refused connection stops reconnecting              |
+| LocalStack 4.12 (community)            | `@aws-sdk/client-s3` 3                   | Repeated bucket lists with object list/get, missing-bucket error, in-flight abort, supplied client survives `kit.close()`, owned client destroyed    |
+| LocalStack 4.12 (community)            | `@aws-sdk/client-sqs` 3                  | Repeated queue-attribute reads, missing-queue error, in-flight abort, supplied client survives `kit.close()`, owned client destroyed                 |
+| LocalStack 4.12 (community)            | `@aws-sdk/client-dynamodb` 3             | Repeated table lists with describe/scan, missing-table error, in-flight abort, supplied client survives `kit.close()`, owned client destroyed        |
 
 Exact driver patch versions are locked in `pnpm-lock.yaml`. These are configured service
 versions, not a claim that every peer dependency version has integration coverage.
@@ -73,10 +84,19 @@ Docker Hub and Quay no longer serve anonymous pulls of `minio/minio`. Silo speak
 accepts `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, and serves `/minio/health/live`.
 The adapter under test is the `minio` client.
 
+The AWS endpoint is `localstack/localstack:4.12` with only S3, SQS, and DynamoDB enabled and
+loaded at startup; the health check waits until all three report `running`. LocalStack
+images from 2026.03 on require an auth token; 4.12 is the last community image and starts
+without one. The suites call the endpoint through the AWS SDK v3 clients with SigV4 signing,
+explicit dummy credentials (AWS's documented example key pair), `us-east-1`, and path-style
+S3 addressing, so environment credentials, profiles, and instance metadata are never read.
+LocalStack accepts any signature, so the suites cover request building, signing, endpoint
+resolution, the HTTP handler, and error parsing, not signature rejection. `aws-sdk` v2 is
+retired and not tested here.
+
 These drivers stay mock-tested:
 
 - Upstash Redis is an HTTPS API. The Redis service speaks the Redis protocol and does not cover it.
-- AWS S3, SQS, and DynamoDB sign requests for AWS endpoints. Silo does not cover the AWS SDK adapters.
 - Azure Service Bus uses the Azure SDK. The RabbitMQ broker does not cover it.
 - `mysql` 2 cannot authenticate to MySQL 8.4 with its default authentication plugin.
 - `node-rdkafka` needs a native librdkafka build in this job.
@@ -96,6 +116,9 @@ postgres.js uses a one-second connect timeout and a one-second statement timeout
 node-redis and iovalkey use one-second connect and command limits.
 Elasticsearch requests time out at one second and do not retry. Memcached clients
 use a one-second operation timeout and do not retry. MinIO retries are disabled.
+AWS SDK clients make one attempt with one-second connect and request timeouts
+(`throwOnRequestTimeout`); abort tests use a five-second request timeout so only the abort
+can close the held request inside its 500 ms bound.
 RabbitMQ manager startup has a two-second ceiling. Owned managers use a one-second
 reconnect interval so a missed `kit.close()` is visible. CI also bounds Compose
 startup to 180 seconds and the whole job to 15 minutes. Test/process deadlines are
@@ -110,6 +133,12 @@ MongoDB, Mongoose, RabbitMQ, Elasticsearch, Memcached, memjs, MinIO, and iovalke
 connections stay usable across a failed probe and are gone after close.
 `kit.close()` destroys the HTTP agent created for an owned MinIO client. A supplied
 MinIO client, and an agent passed as `transportAgent`, stay open.
+AWS SDK suites route each client through a local TCP proxy that counts the connections the
+service sees. A supplied S3, SQS, or DynamoDB client answers after `kit.close()` over the
+same keep-alive connection, with no new connection; an owned client's connections close.
+For abort, the proxy forwards the request to LocalStack and holds the response; aborting
+the check's signal must resolve it with the caller's reason within 500 ms and close that
+connection, and the same client then probes successfully.
 Refused ports are temporarily reserved on loopback and released before probing
 (a small OS port-reuse race is possible). A refused connection does not leave an
 adapter-created client reconnecting. amqplib URL mode does not keep a connection
@@ -118,8 +147,10 @@ when the handshake fails. BullMQ does not create a client.
 MongoDB and Kafka operation failures run real server commands inside metadata
 callbacks. They test error translation, release, and subsequent client usability.
 RabbitMQ tests create an exclusive auto-deleted queue, Kafka requests an invalid
-empty topic, and database queries do not write application data. Do not point the
-suites at production.
+empty topic, and database queries do not write application data. AWS suites create a
+randomly named bucket with one object, an SQS queue, and a DynamoDB table, and leave them for
+Compose teardown. SQS tests never send, receive, or delete messages; the supplied-client test
+asserts the adapter issued only `GetQueueAttributes`. Do not point the suites at production.
 
 CI captures Compose logs on failure and tears down with `if: always()`, including
 after startup/test failures. For local diagnosis use
