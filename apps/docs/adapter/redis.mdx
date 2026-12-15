@@ -87,6 +87,7 @@ const adapter = upstashAdapter({
 
 - Default **`PING`** uses **`client.ping()`**.
 - Any **other** `command` value is split into argv and sent with **`client.exec([cmd, ...args])`**. Setting `command` to exactly **`PING`** still uses **`ping()`**, not `exec`.
+- With **`url` + `token`**, the adapter builds a client for each check with the function form of **`signal`**. A [check deadline](/guide/checks-and-adapters) or `kit.close()` rejects that check's in-flight request, and requests your `metadata` hook sends through that client use the same signal. A client you pass in gets no signal, because a signal on an Upstash client applies to every request on it.
 
 ## Wiring into `createHealthKit`
 

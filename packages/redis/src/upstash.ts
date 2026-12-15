@@ -27,17 +27,20 @@ export type UpstashAdapterOptions =
 
 export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
   let internalClient: UpstashRedis | null = null;
+  let Redis: typeof UpstashRedis | undefined;
+  const owned = "url" in options && Boolean(options.url);
 
-  async function getClient(): Promise<UpstashRedis> {
+  async function getClient(signal: AbortSignal | undefined): Promise<UpstashRedis> {
     if ("url" in options && options.url) {
-      if (!internalClient) {
-        const { Redis } = await import("@upstash/redis");
-        internalClient = new Redis({
-          url: options.url,
-          token: options.token,
-        });
+      Redis ??= (await import("@upstash/redis")).Redis;
+      // A client-level signal applies to every request on that client, and
+      // auto-pipelining batches concurrent commands into one request. Each signalled
+      // check gets its own client. The function form makes an abort reject with the
+      // reason; a plain signal turns it into a fake "Aborted" response.
+      if (signal) {
+        return new Redis({ url: options.url, token: options.token, signal: () => signal });
       }
-
+      internalClient ??= new Redis({ url: options.url, token: options.token });
       return internalClient;
     }
 
@@ -50,8 +53,11 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
 
   return {
     async check(context): Promise<AdapterResult> {
+      const signal = owned ? context?.signal : undefined;
       try {
-        const client = await getClient();
+        signal?.throwIfAborted();
+        const client = await getClient(signal);
+        signal?.throwIfAborted();
         const start = Date.now();
 
         if (options.command && options.command !== DEFAULT_COMMAND) {
@@ -61,16 +67,18 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
           await client.ping();
         }
 
+        signal?.throwIfAborted();
         const latencyMs = Date.now() - start;
 
         const metadataResult = options.metadata
           ? (options.metadata as MetadataFn<UpstashRedis>)(client, context?.signal)
           : undefined;
         const metadata = metadataResult instanceof Promise ? await metadataResult : metadataResult;
+        signal?.throwIfAborted();
 
         return buildResult(latencyMs, metadata);
       } catch (error) {
-        return buildErrorResult(error);
+        return buildErrorResult(signal?.aborted ? signal.reason : error);
       }
     },
   };
