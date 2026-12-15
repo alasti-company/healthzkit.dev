@@ -127,6 +127,22 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  localstack:
+    image: localstack/localstack:4.12
+    environment:
+      SERVICES: s3,sqs,dynamodb
+      EAGER_SERVICE_LOADING: "1"
+    ports:
+      - "127.0.0.1:54566:4566"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'test $$(curl -fsS http://127.0.0.1:4566/_localstack/health | grep -oE ''"(s3|sqs|dynamodb)": "running"'' | wc -l) -eq 3',
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
   valkey:
     image: valkey/valkey:8-alpine
     ports:

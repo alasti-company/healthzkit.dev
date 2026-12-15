@@ -12,6 +12,9 @@ const supported = [
   "memcached",
   "minio",
   "valkey",
+  "s3",
+  "sqs",
+  "dynamo",
 ];
 const selected = process.argv.slice(2);
 const packages = selected.length ? selected : supported;

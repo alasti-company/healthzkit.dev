@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { createHealthKit, type HealthAdapter } from "healthzkit";
 
 export function serviceUrl(name: string): string {
@@ -64,6 +64,23 @@ export function assertDisposed(result: { status: string; error?: Error | string 
     throw new Error(
       `expected a disposed adapter, got ${result.status}${message ? `: ${message}` : ""}`,
     );
+  }
+}
+
+export async function within<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`operation did not settle within ${timeoutMs}ms`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -142,4 +159,70 @@ export async function expectNoReconnect(port: number, waitMs = 750): Promise<voi
   } finally {
     await capture.close();
   }
+}
+
+// Forward to a local service and count the client connections it accepted and those still
+// open, as the service sees them. holdNextResponse() swallows the next response so a request stays in flight
+// until the client gives up; a held connection never forwards again.
+export async function holdingProxy(targetPort: number): Promise<{
+  port: number;
+  acceptedConnections(): number;
+  openConnections(): number;
+  holdNextResponse(): Promise<{ clientClosed(): boolean }>;
+  close(): Promise<void>;
+}> {
+  let onHeld: ((connection: { clientClosed(): boolean }) => void) | undefined;
+  let accepted = 0;
+  let open = 0;
+  const sockets = new Set<Socket>();
+  const server = createServer((client) => {
+    accepted += 1;
+    open += 1;
+    const upstream = connect(targetPort, "127.0.0.1");
+    let held = false;
+    let closed = false;
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+    }
+    client.once("close", () => {
+      open -= 1;
+      closed = true;
+      sockets.delete(client);
+      upstream.destroy();
+    });
+    upstream.once("close", () => {
+      sockets.delete(upstream);
+      client.destroy();
+    });
+    client.pipe(upstream);
+    upstream.on("data", (chunk: Buffer) => {
+      if (!held && onHeld) {
+        held = true;
+        onHeld({ clientClosed: () => closed });
+        onHeld = undefined;
+      }
+      if (!held) client.write(chunk);
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+  return {
+    port: address.port,
+    acceptedConnections: () => accepted,
+    openConnections: () => open,
+    holdNextResponse: () =>
+      new Promise((resolve) => {
+        onHeld = resolve;
+      }),
+    close: () =>
+      new Promise((resolve, reject) => {
+        for (const socket of sockets) socket.destroy();
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
 }

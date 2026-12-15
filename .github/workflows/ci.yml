@@ -31,6 +31,7 @@ jobs:
       HEALTHZKIT_MEMCACHED_URL: 127.0.0.1:51211
       HEALTHZKIT_MINIO_URL: http://healthzkit:healthzkit-secret@127.0.0.1:59000
       HEALTHZKIT_VALKEY_URL: redis://127.0.0.1:56380
+      HEALTHZKIT_LOCALSTACK_URL: http://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI%2FK7MDENG%2FbPxRfiCYEXAMPLEKEY@127.0.0.1:54566
     steps:
       - name: Checkout
         uses: actions/checkout@v6
