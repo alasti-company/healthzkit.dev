@@ -7,8 +7,9 @@ afterEach(() => {
   vi.resetModules();
 });
 
+type ClientConfig = { url: string; token: string; signal?: () => AbortSignal };
+
 function setup(settleOnAbort = true) {
-  let config: { url: string; token: string; signal?: () => AbortSignal } | undefined;
   let signal: AbortSignal | undefined;
   let rejectOperation: (error: unknown) => void = () => {};
   const driverError = new Error("request failed");
@@ -16,21 +17,26 @@ function setup(settleOnAbort = true) {
     if (settleOnAbort) rejectOperation(reason);
   });
   const operation = vi.fn<() => Promise<unknown>>().mockResolvedValue("PONG");
-  // Mirrors @upstash/redis HttpClient#request: the function form is read per request,
-  // an aborted signal rejects fetch with its reason, and the request is not retried.
-  function request(): Promise<unknown> {
-    const current = config?.signal?.();
+  // Mirrors @upstash/redis: auto-pipelining defers the request, HttpClient#request
+  // reads the function form then, an aborted signal rejects fetch with its reason,
+  // and the request is not retried.
+  async function request(config: ClientConfig): Promise<unknown> {
+    await Promise.resolve();
+    await Promise.resolve();
+    const current = config.signal?.();
     signal = current;
     if (current?.aborted) return Promise.reject(current.reason);
     const onAbort = () => abort(current!.reason);
     current?.addEventListener("abort", onAbort, { once: true });
     return operation().finally(() => current?.removeEventListener("abort", onAbort));
   }
-  const ping = vi.fn(request);
-  const exec = vi.fn(request);
-  const construct = vi.fn(function (options: typeof config) {
-    config = options;
-    return { ping, exec };
+  const ping = vi.fn((config: ClientConfig) => request(config));
+  const exec = vi.fn((config: ClientConfig, _args: unknown) => request(config));
+  const construct = vi.fn(function (config: ClientConfig) {
+    return {
+      ping: () => ping(config),
+      exec: (args: unknown) => exec(config, args),
+    };
   });
   vi.doMock("@upstash/redis", () => ({ Redis: construct }));
   const metadata = vi.fn(() => ({ fresh: true }));
@@ -43,9 +49,6 @@ function setup(settleOnAbort = true) {
     abort,
     construct,
     metadata,
-    get config() {
-      return config;
-    },
     get signal() {
       return signal;
     },
@@ -80,9 +83,8 @@ describe("Upstash cancellation on the adapter-owned client", () => {
     expect(state.abort).toHaveBeenCalledOnce();
     expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
     expect(state.metadata).not.toHaveBeenCalled();
-    expect(state.construct).toHaveBeenCalledOnce();
     expect((await state.adapter.check()).status).toBe("ok");
-    expect(state.signal?.aborted).toBe(false);
+    expect(state.signal).toBeUndefined();
   });
 
   test("forwards the signal to exec for a custom command", async () => {
@@ -94,7 +96,7 @@ describe("Upstash cancellation on the adapter-owned client", () => {
       command: "ECHO hi",
     });
     expect((await adapter.check({ signal: controller.signal })).status).toBe("ok");
-    expect(state.exec).toHaveBeenCalledWith(["ECHO", "hi"]);
+    expect(state.exec).toHaveBeenCalledWith(expect.anything(), ["ECHO", "hi"]);
     expect(state.signal).toBe(controller.signal);
   });
 
@@ -111,14 +113,29 @@ describe("Upstash cancellation on the adapter-owned client", () => {
     expect(state.ping).not.toHaveBeenCalled();
   });
 
-  test("leaves the owned client unbounded after the check settles", async () => {
+  test("scopes each signal to its own check", async () => {
     const state = setup();
-    const controller = new AbortController();
-    expect((await state.adapter.check({ signal: controller.signal })).status).toBe("ok");
-    controller.abort(new Error("late abort"));
-    expect(state.config?.signal?.().aborted).toBe(false);
+    state.hang();
+    const first = new AbortController();
+    const second = new AbortController();
+    const aborted = state.adapter.check({ signal: first.signal });
+    const other = state.adapter.check({ signal: second.signal });
+    await vi.waitFor(() => expect(state.operation).toHaveBeenCalledTimes(2));
+    const reason = new Error("first canceled");
+    first.abort(reason);
+    expect(await aborted).toMatchObject({ status: "fail", error: reason });
+    expect(await other).toMatchObject({ status: "ok" });
+    expect(state.abort).toHaveBeenCalledOnce();
+    expect(second.signal.aborted).toBe(false);
+  });
+
+  test("reuses one unsignalled client for checks without a context", async () => {
+    const state = setup();
     expect((await state.adapter.check()).status).toBe("ok");
-    expect(state.signal?.aborted).toBe(false);
+    expect((await state.adapter.check()).status).toBe("ok");
+    expect(state.construct).toHaveBeenCalledOnce();
+    expect(state.construct.mock.calls[0][0].signal).toBeUndefined();
+    expect(state.signal).toBeUndefined();
   });
 
   test.each([true, false])(
@@ -161,7 +178,6 @@ describe("Upstash cancellation on the adapter-owned client", () => {
         expect(fresh.status).toBe(200);
         expect(JSON.parse(fresh.body).checks.upstash.metadata.fresh).toBe(true);
         expect(state.operation).toHaveBeenCalledTimes(2);
-        expect(state.construct).toHaveBeenCalledOnce();
       } finally {
         kit.stop();
         vi.useRealTimers();

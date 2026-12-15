@@ -27,23 +27,20 @@ export type UpstashAdapterOptions =
 
 export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
   let internalClient: UpstashRedis | null = null;
+  let Redis: typeof UpstashRedis | undefined;
   const owned = "url" in options && Boolean(options.url);
-  // The owned client reads this on every request. A plain client `signal` turns an
-  // abort into a fake "Aborted" response; the function form rejects with the reason.
-  let currentSignal: AbortSignal | undefined;
-  const unbounded = new AbortController().signal;
 
-  async function getClient(): Promise<UpstashRedis> {
+  async function getClient(signal: AbortSignal | undefined): Promise<UpstashRedis> {
     if ("url" in options && options.url) {
-      if (!internalClient) {
-        const { Redis } = await import("@upstash/redis");
-        internalClient = new Redis({
-          url: options.url,
-          token: options.token,
-          signal: () => currentSignal ?? unbounded,
-        });
+      Redis ??= (await import("@upstash/redis")).Redis;
+      // A client-level signal applies to every request on that client, and
+      // auto-pipelining batches concurrent commands into one request. Each signalled
+      // check gets its own client. The function form makes an abort reject with the
+      // reason; a plain signal turns it into a fake "Aborted" response.
+      if (signal) {
+        return new Redis({ url: options.url, token: options.token, signal: () => signal });
       }
-
+      internalClient ??= new Redis({ url: options.url, token: options.token });
       return internalClient;
     }
 
@@ -57,10 +54,9 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
   return {
     async check(context): Promise<AdapterResult> {
       const signal = owned ? context?.signal : undefined;
-      if (owned) currentSignal = signal;
       try {
         signal?.throwIfAborted();
-        const client = await getClient();
+        const client = await getClient(signal);
         signal?.throwIfAborted();
         const start = Date.now();
 
@@ -83,8 +79,6 @@ export function upstashAdapter(options: UpstashAdapterOptions): HealthAdapter {
         return buildResult(latencyMs, metadata);
       } catch (error) {
         return buildErrorResult(signal?.aborted ? signal.reason : error);
-      } finally {
-        if (owned && currentSignal === signal) currentSignal = undefined;
       }
     },
   };

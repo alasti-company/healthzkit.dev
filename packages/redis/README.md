@@ -97,7 +97,7 @@ upstashAdapter({
 upstashAdapter({ client: Redis.fromEnv() });
 ```
 
-With `url` and `token`, the adapter owns the client and builds it with the function form of `signal`, which reads the current check's `CheckContext.signal` on every request. An abort rejects the in-flight request with the signal's reason instead of retrying it. Requests your `metadata` hook sends through that client use the same signal. A plain `AbortSignal` would not work here: Upstash turns that abort into a fake `Aborted` response.
+With `url` and `token`, the adapter owns the client. For a check with a context, it builds a client for that check with the function form of `signal` (`() => context.signal`). An abort rejects the in-flight request with the signal's reason instead of retrying it. Requests your `metadata` hook sends through that client use the same signal. Checks that share the adapter never share a signal or an auto-pipelined request. `check()` without a context reuses one client with no signal. A plain `AbortSignal` would not work here: Upstash turns that abort into a fake `Aborted` response.
 
 A client you pass in gets no signal. `ping()` and `exec()` do not take one, and a signal on the Upstash client applies to every request, so the adapter does not set one. Configure the timeout and retry policy on the client you pass in.
 
