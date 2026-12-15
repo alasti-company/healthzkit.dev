@@ -56,4 +56,21 @@ describe("src/upstash.ts", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ region: "eu", latencyMs: expect.any(Number) });
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const ping = vi.fn().mockResolvedValue("PONG");
+    const client = { ping, exec: vi.fn() } as unknown as UpstashRedis;
+    const adapter = upstashAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { region: "eu" };
+      },
+    });
+    const result = await adapter.check(context);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ region: "eu", latencyMs: expect.any(Number) });
+  });
 });

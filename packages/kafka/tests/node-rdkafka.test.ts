@@ -102,6 +102,26 @@ describe("nodeRdKafkaAdapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { client } = mockRdKafkaClient(true);
+    const adapter = nodeRdKafkaAdapter({
+      client,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { broker: "localhost:9092" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      broker: "localhost:9092",
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("awaits async metadata hook", async () => {
     const { client } = mockRdKafkaClient(true);
     const adapter = nodeRdKafkaAdapter({

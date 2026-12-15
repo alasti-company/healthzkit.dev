@@ -137,6 +137,26 @@ describe("kafkajsAdapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { client } = mockKafka();
+    const adapter = kafkajsAdapter({
+      client,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { clusterId: "abc" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      clusterId: "abc",
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("awaits async metadata hook", async () => {
     const { client } = mockKafka();
     const adapter = kafkajsAdapter({

@@ -45,7 +45,7 @@ export function postgresJsAdapter(options: PostgresJsAdapterOptions): HealthAdap
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const sql = await getSql();
           const start = Date.now();
@@ -54,7 +54,7 @@ export function postgresJsAdapter(options: PostgresJsAdapterOptions): HealthAdap
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<Sql>)(sql)
+            ? (options.metadata as MetadataFn<Sql>)(sql, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

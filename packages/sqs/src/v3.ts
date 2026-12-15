@@ -101,7 +101,7 @@ export function sqsV3Adapter(options: SQSV3AdapterOptions): HealthAdapter {
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<SQSClient>)(client)
+            ? (options.metadata as MetadataFn<SQSClient>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

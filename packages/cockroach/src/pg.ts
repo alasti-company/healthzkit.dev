@@ -68,7 +68,7 @@ export function cockroachPgAdapter(options: CockroachPgAdapterOptions): HealthAd
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         let release: () => void = () => {};
 
         try {
@@ -80,7 +80,7 @@ export function cockroachPgAdapter(options: CockroachPgAdapterOptions): HealthAd
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? await (options.metadata as MetadataFn<ClientBase>)(client)
+            ? await (options.metadata as MetadataFn<ClientBase>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

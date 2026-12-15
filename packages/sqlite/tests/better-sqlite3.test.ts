@@ -11,7 +11,7 @@ function mockDatabase(
   const prepare = vi.fn(
     overrides.prepare ??
       ((sql: string) => {
-        void sql;
+        sql;
         return { get };
       }),
   );
@@ -83,6 +83,26 @@ describe("betterSqlite3Adapter", () => {
       },
     });
     const result = await adapter.check();
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      journal_mode: "wal",
+      latencyMs: expect.any(Number),
+    });
+  });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const db = mockDatabase();
+    const adapter = betterSqlite3Adapter({
+      client: db as never,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(db);
+        return { journal_mode: "wal" };
+      },
+    });
+    const result = await adapter.check(context);
 
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({

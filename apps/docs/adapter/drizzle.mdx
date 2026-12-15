@@ -21,12 +21,12 @@ pnpm add @healthzkit/drizzle drizzle-orm
 
 ## Options
 
-| Option         | Description                                                                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`db`**       | Your Drizzle instance (`PgDatabase`, `MySqlDatabase`, or `BaseSQLiteDatabase`). **Required.**                                                                             |
-| **`driver`**   | Optional `"pg"`, `"mysql"`, or `"sqlite"` to override auto-detection from the session layout.                                                                             |
-| **`query`**    | SQL for the probe. Default **`SELECT 1`**.                                                                                                                                |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async). Uses `db.session.client` when available. Type **`client`** in your app with a second generic (see below). |
+| Option         | Description                                                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`db`**       | Your Drizzle instance (`PgDatabase`, `MySqlDatabase`, or `BaseSQLiteDatabase`). **Required.**                                                                                     |
+| **`driver`**   | Optional `"pg"`, `"mysql"`, or `"sqlite"` to override auto-detection from the session layout.                                                                                     |
+| **`query`**    | SQL for the probe. Default **`SELECT 1`**.                                                                                                                                        |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async). Uses `db.session.client` when available. Type **`client`** in your app with a second generic (see below). |
 
 ## Basic usage
 

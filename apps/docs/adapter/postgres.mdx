@@ -28,10 +28,10 @@ Use subpath imports when you want to avoid pulling both drivers into your bundle
 
 Both factories share `BasePostgresOptions`:
 
-| Option         | Description                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| **`query`**    | SQL string executed for the probe. Default **`SELECT 1`**.                                        |
-| **`metadata`** | Optional async `(client) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
+| Option         | Description                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| **`query`**    | SQL string executed for the probe. Default **`SELECT 1`**.                                                |
+| **`metadata`** | Optional async `(client, signal) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
 
 ## `pgAdapter` (`pg`)
 

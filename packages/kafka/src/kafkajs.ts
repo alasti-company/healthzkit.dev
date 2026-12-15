@@ -38,8 +38,8 @@ export function kafkajsAdapter(options: KafkaJsAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      check(): Promise<AdapterResult> {
-        const operation = queue.then(runCheck);
+      check(context): Promise<AdapterResult> {
+        const operation = queue.then(() => runCheck(context));
         queue = operation.catch(() => {});
         return operation;
       },
@@ -60,7 +60,7 @@ export function kafkajsAdapter(options: KafkaJsAdapterOptions): HealthAdapter {
     if (errors.length) throw new AggregateError(errors, "KafkaJS admin cleanup failed");
   }
 
-  async function runCheck(): Promise<AdapterResult> {
+  async function runCheck(context?: Parameters<HealthAdapter["check"]>[0]): Promise<AdapterResult> {
     let admin: Admin | null = null;
 
     try {
@@ -76,7 +76,7 @@ export function kafkajsAdapter(options: KafkaJsAdapterOptions): HealthAdapter {
       const latencyMs = Date.now() - start;
 
       const metadataResult = options.metadata
-        ? (options.metadata as MetadataFn<Kafka>)(client)
+        ? (options.metadata as MetadataFn<Kafka>)(client, context?.signal)
         : undefined;
       const metadata = metadataResult instanceof Promise ? await metadataResult : metadataResult;
 

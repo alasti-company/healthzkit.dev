@@ -54,6 +54,27 @@ describe("s3V3Adapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const client = mockS3Client();
+    const adapter = s3V3Adapter({
+      client: client as never,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { endpoint: "http://localhost:4566" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      endpoint: "http://localhost:4566",
+      bucketCount: 1,
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("awaits async metadata hook", async () => {
     const client = mockS3Client();
     const adapter = s3V3Adapter({

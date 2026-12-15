@@ -27,11 +27,11 @@ Use the subpath when you want a minimal import surface.
 
 `prismaAdapter` accepts:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `client`   | Your `PrismaClient` instance. **Required.**                                                           |
-| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                       |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `client`   | Your `PrismaClient` instance. **Required.**                                                                   |
+| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                               |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 The probe uses **`$queryRawUnsafe`**. Use only trusted query strings (your own literals or constants).
 

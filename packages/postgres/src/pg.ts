@@ -63,7 +63,7 @@ export function pgAdapter(options: PgAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         let release: () => void = () => {};
 
         try {
@@ -75,7 +75,7 @@ export function pgAdapter(options: PgAdapterOptions): HealthAdapter {
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<ClientBase>)(client)
+            ? (options.metadata as MetadataFn<ClientBase>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

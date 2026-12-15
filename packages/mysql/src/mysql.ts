@@ -78,7 +78,7 @@ export function mysqlAdapter(options: MysqlAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         let connection: Connection | null = null;
 
         try {
@@ -94,7 +94,7 @@ export function mysqlAdapter(options: MysqlAdapterOptions): HealthAdapter {
 
           const latencyMs = Date.now() - start;
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<Connection>)(connection)
+            ? (options.metadata as MetadataFn<Connection>)(connection, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

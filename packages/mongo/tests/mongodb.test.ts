@@ -84,6 +84,23 @@ describe("mongodbAdapter", () => {
     expect(result.metadata).toMatchObject({ cluster: "rs0", latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { client } = mockClient();
+    const adapter = mongodbAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { cluster: "rs0" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ cluster: "rs0", latencyMs: expect.any(Number) });
+  });
+
   test("close is a no-op for injected clients", async () => {
     const { client } = mockClient();
     const adapter = mongodbAdapter({ client });

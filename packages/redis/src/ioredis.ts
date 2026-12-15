@@ -55,7 +55,7 @@ export function ioredisAdapter(options: IoRedisAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const [command, ...args] = (options.command ?? DEFAULT_COMMAND).trim().split(/\s+/);
           if (!command) {
@@ -69,7 +69,7 @@ export function ioredisAdapter(options: IoRedisAdapterOptions): HealthAdapter {
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<Redis>)(client)
+            ? (options.metadata as MetadataFn<Redis>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

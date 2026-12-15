@@ -21,10 +21,10 @@ All three clients are optional peers: install only the stack you use.
 
 Every factory accepts a small common shape (see `BaseRedisOptions` in the package):
 
-| Option         | Description                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------- |
-| **`command`**  | Redis command to run. Default **`PING`**. How the string is sent depends on the client (see below).        |
-| **`metadata`** | Optional async `(client) => Record<string, unknown>` merged into the check metadata alongside `latencyMs`. |
+| Option         | Description                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **`command`**  | Redis command to run. Default **`PING`**. How the string is sent depends on the client (see below).                |
+| **`metadata`** | Optional async `(client, signal) => Record<string, unknown>` merged into the check metadata alongside `latencyMs`. |
 
 ## `ioredisAdapter`
 

@@ -17,7 +17,7 @@ npm install @healthzkit/cockroach healthzkit pg
 | Option     | Description                                                                                                                        |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `query`    | SQL executed for the probe. Default `SELECT 1`.                                                                                    |
-| `metadata` | Optional async `(client) => Record<string, unknown>` merged into check metadata with `latencyMs`.                                  |
+| `metadata` | Optional async `(client, signal) => Record<string, unknown>` merged into check metadata with `latencyMs`.                          |
 | `pgOption` | Optional `pg` `Pool` constructor options (except `connectionString`). Only with `connectionString`. Merged into the internal pool. |
 
 Pass either `connectionString` or `client` (not both).

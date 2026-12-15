@@ -87,6 +87,26 @@ describe("sqlite3Adapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const db = mockDatabase();
+    const adapter = sqlite3Adapter({
+      client: db as never,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(db);
+        return { encoding: "UTF-8" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      encoding: "UTF-8",
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("reuses internal database across checks when using connectionString", async () => {
     const db = mockDatabase();
     let openCount = 0;

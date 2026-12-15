@@ -110,6 +110,23 @@ describe("mysql2Adapter", () => {
     expect(result.metadata).toMatchObject({ charset: "utf8mb4", latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const connection = mockConnection();
+    const adapter = mysql2Adapter({
+      client: connection as never,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(connection);
+        return { charset: "utf8mb4" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ charset: "utf8mb4", latencyMs: expect.any(Number) });
+  });
+
   test("reuses internal pool across checks when using connectionString", async () => {
     const createPool = vi.fn(() => mockPool(mockConnection()));
     vi.doMock("mysql2/promise", () => ({ createPool }));

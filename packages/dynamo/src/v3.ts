@@ -61,7 +61,7 @@ export function dynamoV3Adapter(options: DynamoV3AdapterOptions): HealthAdapter 
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<DynamoDBClient>)(client)
+            ? (options.metadata as MetadataFn<DynamoDBClient>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

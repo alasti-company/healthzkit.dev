@@ -226,6 +226,22 @@ describe("httpAdapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const response = mockResponse({ status: 200 });
+    stubFetch(async () => response);
+    const context = { signal: new AbortController().signal };
+    const metadata = vi.fn((_res: Response, _signal?: AbortSignal) => ({ server: "nginx" }));
+
+    const result = await httpAdapter({ url: "https://api.example/health", metadata }).check(
+      context,
+    );
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ server: "nginx", statusCode: 200 });
+    expect(metadata.mock.calls[0]![0]).toBe(response);
+    expect(metadata.mock.calls[0]![1]).toBe(context.signal);
+  });
+
   test("awaits async metadata hook", async () => {
     stubFetch(async () => mockResponse());
     const result = await httpAdapter({

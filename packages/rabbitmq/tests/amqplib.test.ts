@@ -75,6 +75,23 @@ describe("amqplibAdapter", () => {
     expect(result.metadata).toMatchObject({ vhost: "health", latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { model } = mockChannelModel();
+    const adapter = amqplibAdapter({
+      connection: model,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(model);
+        return { vhost: "health" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ vhost: "health", latencyMs: expect.any(Number) });
+  });
+
   test("awaits async metadata hook", async () => {
     const { model } = mockChannelModel();
     const adapter = amqplibAdapter({

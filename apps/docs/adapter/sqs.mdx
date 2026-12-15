@@ -56,13 +56,13 @@ Keep external services in readiness checks. Use [scheduling](/guide/scheduling) 
 
 Both `@healthzkit/sqs` and `@healthzkit/sqs/v3` export `sqsV3Adapter`, `SQSV3AdapterOptions`, and `SQSBacklogThresholds`.
 
-| Option              | Description                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `queueUrl`          | Required full URL of the queue. No queue discovery or creation occurs.                                     |
-| `client`            | Existing `SQSClient`, owned by your application. Mutually exclusive with `config`.                         |
-| `config`            | `SQSClientConfig` for a lazily created, reused client. Defaults to SDK configuration resolution.           |
-| `backlogThresholds` | Optional `{ visible?, notVisible?, delayed? }` limits, each a nonnegative safe integer. No default limits. |
-| `metadata`          | Optional sync/async `(client) => Record<string, unknown>` hook. Built-in metadata fields take precedence.  |
+| Option              | Description                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `queueUrl`          | Required full URL of the queue. No queue discovery or creation occurs.                                            |
+| `client`            | Existing `SQSClient`, owned by your application. Mutually exclusive with `config`.                                |
+| `config`            | `SQSClientConfig` for a lazily created, reused client. Defaults to SDK configuration resolution.                  |
+| `backlogThresholds` | Optional `{ visible?, notVisible?, delayed? }` limits, each a nonnegative safe integer. No default limits.        |
+| `metadata`          | Optional sync/async `(client, signal) => Record<string, unknown>` hook. Built-in metadata fields take precedence. |
 
 To reuse a client:
 
@@ -109,6 +109,6 @@ No `sqs:ListQueues`, `sqs:GetQueueUrl`, `sqs:SendMessage`, or `sqs:ReceiveMessag
 
 ## Cancellation and ownership
 
-The adapter forwards `CheckContext.signal` as `send(command, { abortSignal })`, checks for cancellation before and after SDK work and metadata, and preserves the cancellation reason. Cancellation never destroys the client. Calling `check()` without context works. Cancellation is cooperative; configure finite SDK retries and transport timeouts. Metadata hooks receive only the client and need their own bounds for additional work.
+The adapter forwards `CheckContext.signal` as `send(command, { abortSignal })`, checks for cancellation before and after SDK work and metadata, and preserves the cancellation reason. Cancellation never destroys the client. Calling `check()` without context works. Cancellation is cooperative; configure finite SDK retries and transport timeouts. Metadata hooks receive the check signal as a second argument; pass it to `send` as `abortSignal` for additional SDK calls.
 
 Disposal waits for active checks and destroys only the lazily created client, once. An unused adapter creates no client during disposal. Supplied clients remain application-owned. Passing `config.requestHandler`, including custom agents, transfers its shutdown lifecycle to the owned SDK client; pass a preconstructed client to retain ownership of shared handlers/agents. After disposal, checks return `fail`.

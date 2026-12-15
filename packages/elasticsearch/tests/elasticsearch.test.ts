@@ -101,6 +101,27 @@ describe("src/elasticsearch.ts", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { client } = mockClient();
+    const adapter = elasticsearchAdapter({
+      client,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { shards: 42 };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      shards: 42,
+      latencyMs: expect.any(Number),
+      clusterStatus: "green",
+    });
+  });
+
   test("includes metadata from optional async metadata hook", async () => {
     const { client } = mockClient();
     const adapter = elasticsearchAdapter({

@@ -112,6 +112,27 @@ describe("mongooseAdapter", () => {
     expect(result.metadata).toMatchObject({ replicas: 3, latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const connection = {
+      readyState: 1,
+      db: mockDb(),
+    } as never;
+
+    const adapter = mongooseAdapter({
+      connection,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(connection);
+        return { replicas: 3 };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ replicas: 3, latencyMs: expect.any(Number) });
+  });
+
   test("creates one private connection and reuses it", async () => {
     const command = vi.fn().mockResolvedValue({ ok: 1 });
     const connection = { asPromise: vi.fn().mockResolvedValue(undefined), db: mockDb(command) };

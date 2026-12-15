@@ -90,7 +90,7 @@ export function glideValkeyAdapter(options: GlideValkeyAdapterOptions): HealthAd
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const client = await getClient();
           const start = Date.now();
@@ -99,7 +99,7 @@ export function glideValkeyAdapter(options: GlideValkeyAdapterOptions): HealthAd
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<GlideValkeyClient>)(client)
+            ? (options.metadata as MetadataFn<GlideValkeyClient>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

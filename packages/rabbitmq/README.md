@@ -27,9 +27,9 @@ Use subpath imports when you want to avoid pulling both clients into your bundle
 
 Both factories accept `BaseRabbitOptions`:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 Pass either a connection URL (or URLs) or an existing client/connection manager (not both). The shape depends on the adapter (see below).
 

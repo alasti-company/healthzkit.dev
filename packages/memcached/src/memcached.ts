@@ -60,7 +60,7 @@ export function memcachedAdapter(options: MemcachedAdapterOptions): HealthAdapte
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const client = await getClient();
           const start = Date.now();
@@ -81,7 +81,7 @@ export function memcachedAdapter(options: MemcachedAdapterOptions): HealthAdapte
             });
           });
           const latencyMs = Date.now() - start;
-          return buildResult(latencyMs, await options.metadata?.(client));
+          return buildResult(latencyMs, await options.metadata?.(client, context?.signal));
         } catch (error) {
           return buildErrorResult(error);
         }

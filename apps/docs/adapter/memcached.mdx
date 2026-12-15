@@ -72,7 +72,7 @@ const sharedAdapter = memcachedAdapter({ client });
 | `servers`  | Non-empty `host:port` string, array of locations, or object mapping locations to weights.                               |
 | `options`  | Options forwarded to the client constructor. The adapter defaults to `retries: 1`. Client `timeout` is in milliseconds. |
 | `client`   | Existing `Memcached` instance. Mutually exclusive with `servers` and `options`.                                         |
-| `metadata` | Optional synchronous or asynchronous metadata hook receiving the resolved client.                                       |
+| `metadata` | Optional synchronous or asynchronous metadata hook receiving the resolved client and the check signal.                  |
 
 The adapter runs `VERSION` and fails on any reported server error or an empty version response. The client uses the ASCII protocol and does not support SASL authentication.
 
@@ -104,7 +104,7 @@ const sharedAdapter = memjsAdapter({ client });
 | `options`  | Client and server options, including SASL credentials. The adapter defaults to `retries: 1`. Client `timeout` and `conntimeout` are in seconds. |
 | `client`   | Existing memjs `Client`. Mutually exclusive with `servers` and `options`.                                                                       |
 | `key`      | Key to read. Defaults to `healthzkit:healthcheck`. Must be 1–250 UTF-8 bytes without whitespace or NUL.                                         |
-| `metadata` | Optional synchronous or asynchronous metadata hook receiving the resolved client.                                                               |
+| `metadata` | Optional synchronous or asynchronous metadata hook receiving the resolved client and the check signal.                                          |
 
 A cache miss is healthy because the server responded successfully. The adapter does not write or delete data, and you do not need to create the key first.
 

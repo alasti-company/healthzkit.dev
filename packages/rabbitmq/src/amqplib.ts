@@ -60,7 +60,7 @@ export function amqplibAdapter(options: AmqplibAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const model = await getConnection();
           const start = Date.now();
@@ -71,7 +71,7 @@ export function amqplibAdapter(options: AmqplibAdapterOptions): HealthAdapter {
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<AmqplibClient>)(model)
+            ? (options.metadata as MetadataFn<AmqplibClient>)(model, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

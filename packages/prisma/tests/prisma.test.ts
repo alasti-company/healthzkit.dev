@@ -77,4 +77,38 @@ describe("prismaAdapter", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata?.schema).toBe("public");
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const metadata = vi.fn((_client: unknown, _signal?: AbortSignal) => ({ schema: "public" }));
+    const result = await prismaAdapter({ client: mockPrismaClient() as never, metadata }).check(
+      context,
+    );
+
+    expect(result.status).toBe("ok");
+    expect(metadata).toHaveBeenCalledOnce();
+    expect(metadata.mock.calls[0]![1]).toBe(context.signal);
+  });
+
+  test("an already-aborted signal leaves the metadata object intact", async () => {
+    const signal = AbortSignal.abort(new Error("deadline"));
+    const returned = Object.freeze({ schema: "public", replica: { lag: 0 } });
+    const metadata = vi.fn((_client: unknown, _signal?: AbortSignal) => returned);
+    const result = await prismaAdapter({ client: mockPrismaClient() as never, metadata }).check({
+      signal,
+    });
+
+    expect(metadata.mock.calls[0]![1]).toBe(signal);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toEqual({ ...returned, latencyMs: expect.any(Number) });
+    expect(result.metadata?.replica).toBe(returned.replica);
+  });
+
+  test("calls a legacy one-argument hook without a context", async () => {
+    const metadata = vi.fn((_client: unknown) => ({ schema: "public" }));
+    const result = await prismaAdapter({ client: mockPrismaClient() as never, metadata }).check();
+
+    expect(result.metadata?.schema).toBe("public");
+    expect(metadata.mock.calls[0] as unknown[]).toEqual([expect.anything(), undefined]);
+  });
 });
