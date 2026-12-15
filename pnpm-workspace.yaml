@@ -43,7 +43,11 @@ overrides:
 # Remove the tar patches when the native build tools support the tar v8 API.
 # Remove the decode-uri-component patch when query-string can import 0.5.x directly.
 # Remove the minio patch when MinIO depends on stream-json >= 3.6.0.
+# The vite-plus-core patch makes the bundled rolldown-plugin-dts emit declarations for entries that
+# Rolldown loads through another entry's import before it marks them as entries (HEALTH-32).
+# Remove it when tools/declaration-entries.test.mjs passes without it.
 patchedDependencies:
+  "@voidzero-dev/vite-plus-core@8.4.0": patches/@voidzero-dev__vite-plus-core@8.4.0.patch
   decode-uri-component@0.5.1: patches/decode-uri-component@0.5.1.patch
   minio@8.0.7: patches/minio@8.0.7.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
