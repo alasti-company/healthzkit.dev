@@ -91,6 +91,26 @@ describe("betterSqlite3Adapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const db = mockDatabase();
+    const adapter = betterSqlite3Adapter({
+      client: db as never,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(db);
+        return { journal_mode: "wal" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      journal_mode: "wal",
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("awaits async metadata hook", async () => {
     const db = mockDatabase();
     const adapter = betterSqlite3Adapter({

@@ -68,7 +68,9 @@ export function httpAdapter(options: HttpAdapterOptions): HealthAdapter {
           throw new Error(`Unexpected status code: ${response.status} ${response.statusText}`);
         }
 
-        const metadataResult = options.metadata ? options.metadata(response) : undefined;
+        const metadataResult = options.metadata
+          ? options.metadata(response, context?.signal)
+          : undefined;
         const metadata = metadataResult instanceof Promise ? await metadataResult : metadataResult;
 
         return buildResult(latencyMs, {

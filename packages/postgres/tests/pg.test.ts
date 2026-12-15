@@ -159,4 +159,21 @@ describe("src/pg.ts", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ role: "replica", latencyMs: expect.any(Number) });
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const client = { query } as unknown as ClientBase;
+    const adapter = pgAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { role: "replica" };
+      },
+    });
+    const result = await adapter.check(context);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ role: "replica", latencyMs: expect.any(Number) });
+  });
 });

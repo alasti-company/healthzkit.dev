@@ -1,7 +1,13 @@
 import type { AdapterResult, HealthAdapter } from "healthzkit";
 
+/**
+ * Optional metadata hook. `signal` is the check's `CheckContext.signal`, or
+ * `undefined` when `check()` runs without a context. Forward it only to driver
+ * calls that accept a per-operation abort; otherwise rely on driver timeouts.
+ */
 export type MetadataFn<TClient> = (
   client: TClient,
+  signal?: AbortSignal,
 ) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
 export function buildResult(latencyMs: number, metadata?: Record<string, unknown>): AdapterResult {

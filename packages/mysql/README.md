@@ -27,10 +27,10 @@ Use subpath imports when you want to avoid pulling both drivers into your bundle
 
 Both factories accept `BaseMysqlOptions`:
 
-| Option     | Description                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                   |
-| `metadata` | Optional async `(client) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
+| Option     | Description                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                           |
+| `metadata` | Optional async `(client, signal) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
 
 Pass either `connectionString` or `client` (not both).
 

@@ -79,6 +79,23 @@ describe("libsqlAdapter", () => {
     expect(result.metadata).toMatchObject({ region: "iad", latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const client = mockClient();
+    const adapter = libsqlAdapter({
+      client: client as never,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { region: "iad" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ region: "iad", latencyMs: expect.any(Number) });
+  });
+
   test("reuses internal client across checks when using url", async () => {
     const client = mockClient();
     const createClient = vi.fn(() => client);

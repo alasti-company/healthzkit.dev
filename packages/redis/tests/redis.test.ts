@@ -81,4 +81,25 @@ describe("src/redis.ts (node-redis)", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ db: 0, latencyMs: expect.any(Number) });
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const sendCommand = vi.fn().mockResolvedValue(undefined);
+    const client = {
+      sendCommand,
+      isOpen: true,
+      connect: vi.fn(),
+    } as unknown as NodeRedisClient;
+    const adapter = nodeRedisAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { db: 0 };
+      },
+    });
+    const result = await adapter.check(context);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ db: 0, latencyMs: expect.any(Number) });
+  });
 });

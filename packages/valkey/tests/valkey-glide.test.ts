@@ -70,6 +70,24 @@ describe("src/valkey-glide.ts", () => {
     expect(result.metadata).toMatchObject({ mode: "standalone", latencyMs: expect.any(Number) });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const customCommand = vi.fn().mockResolvedValue(undefined);
+    const client = { customCommand } as unknown as GlideValkeyClient;
+    const adapter = glideValkeyAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { mode: "standalone" };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ mode: "standalone", latencyMs: expect.any(Number) });
+  });
+
   test("includes metadata from synchronous metadata hook", async () => {
     const customCommand = vi.fn().mockResolvedValue(undefined);
     const client = { customCommand } as unknown as GlideValkeyClient;

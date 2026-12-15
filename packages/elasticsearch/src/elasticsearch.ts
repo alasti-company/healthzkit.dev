@@ -69,7 +69,7 @@ export function elasticsearchAdapter(options: ElasticsearchAdapterOptions): Heal
           const status = esStatus === "red" ? "fail" : esStatus === "yellow" ? "degraded" : "ok";
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<Client>)(client)
+            ? (options.metadata as MetadataFn<Client>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

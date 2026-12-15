@@ -27,7 +27,7 @@ describe("memcachedAdapter", () => {
     const metadata = vi.fn(() => ({ region: "local", latencyMs: -1 }));
     const result = await memcachedAdapter({ client, metadata }).check();
     expect(version).toHaveBeenCalledOnce();
-    expect(metadata).toHaveBeenCalledExactlyOnceWith(client);
+    expect(metadata).toHaveBeenCalledExactlyOnceWith(client, undefined);
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ region: "local", latencyMs: expect.any(Number) });
     expect(result.metadata?.latencyMs).toBeGreaterThanOrEqual(0);
@@ -53,6 +53,15 @@ describe("memcachedAdapter", () => {
       expect(result.status).toBe("fail");
     },
   );
+
+  test("passes the check signal to the metadata hook", async () => {
+    const { client } = versionClient();
+    const context = { signal: new AbortController().signal };
+    const metadata = vi.fn((_client: Memcached, _signal?: AbortSignal) => ({ region: "local" }));
+    const result = await memcachedAdapter({ client, metadata }).check(context);
+    expect(result.status).toBe("ok");
+    expect(metadata.mock.calls[0]![1]).toBe(context.signal);
+  });
 
   test("catches synchronous client errors and async metadata errors", async () => {
     const { client, version } = versionClient();
@@ -112,8 +121,17 @@ describe("memjsAdapter", () => {
     const metadata = vi.fn(async () => ({ region: "local" }));
     const result = await memjsAdapter({ client, key: "probe", metadata }).check();
     expect(get).toHaveBeenCalledExactlyOnceWith("probe");
-    expect(metadata).toHaveBeenCalledExactlyOnceWith(client);
+    expect(metadata).toHaveBeenCalledExactlyOnceWith(client, undefined);
     expect(result.metadata).toMatchObject({ region: "local", latencyMs: expect.any(Number) });
+  });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const { client } = getClient();
+    const context = { signal: new AbortController().signal };
+    const metadata = vi.fn(async (_client: Client, _signal?: AbortSignal) => ({ region: "local" }));
+    const result = await memjsAdapter({ client, metadata }).check(context);
+    expect(result.status).toBe("ok");
+    expect(metadata.mock.calls[0]![1]).toBe(context.signal);
   });
 
   test.each(["", " ", "with space", "nul\0key", "é".repeat(126)])(

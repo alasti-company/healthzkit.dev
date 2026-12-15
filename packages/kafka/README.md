@@ -19,9 +19,9 @@ Both clients are optional peers—install the library you use.
 
 Both factories accept `BaseKafkaOptions`:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 Pass either client configuration or an existing client/producer/consumer (not both). The shape depends on the adapter (see below).
 

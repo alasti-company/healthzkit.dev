@@ -57,7 +57,7 @@ export function amqpConnectionManagerAdapter(
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const connection = await getConnection();
           const start = Date.now();
@@ -69,7 +69,7 @@ export function amqpConnectionManagerAdapter(
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<AmqpConnectionManager>)(connection)
+            ? (options.metadata as MetadataFn<AmqpConnectionManager>)(connection, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

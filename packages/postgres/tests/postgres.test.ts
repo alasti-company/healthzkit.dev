@@ -44,4 +44,21 @@ describe("src/postgres.ts", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ server: "local", latencyMs: expect.any(Number) });
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const unsafe = vi.fn().mockResolvedValue(undefined);
+    const sql = { unsafe } as unknown as Sql;
+    const adapter = postgresJsAdapter({
+      client: sql,
+      metadata: async (s, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(s).toBe(sql);
+        return { server: "local" };
+      },
+    });
+    const result = await adapter.check(context);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ server: "local", latencyMs: expect.any(Number) });
+  });
 });

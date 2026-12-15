@@ -27,9 +27,9 @@ Use subpath imports when you want to avoid pulling both drivers into your bundle
 
 Both factories accept `BaseMongoOptions`:
 
-| Option     | Description                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional async `(client) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
+| Option     | Description                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional async `(client, signal) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
 
 Pass either `connectionString` or an existing client/connection (not both).
 

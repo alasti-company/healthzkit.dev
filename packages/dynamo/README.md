@@ -19,9 +19,9 @@ npm install @healthzkit/dynamo healthzkit @aws-sdk/client-dynamodb
 
 ## Options
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 Pass either `config` or an existing `client` (not both).
 

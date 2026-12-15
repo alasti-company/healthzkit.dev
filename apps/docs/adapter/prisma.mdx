@@ -20,11 +20,11 @@ pnpm add @healthzkit/prisma @prisma/client
 
 ## Options
 
-| Option         | Description                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **`client`**   | Your `PrismaClient` instance. **Required.**                                                                                         |
-| **`query`**    | SQL for the probe. Default **`SELECT 1`**. Executed with **`$queryRawUnsafe`**—use only trusted query strings.                      |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async). Receives the same **`PrismaClient`** passed to **`prismaAdapter`**. |
+| Option         | Description                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`client`**   | Your `PrismaClient` instance. **Required.**                                                                                                 |
+| **`query`**    | SQL for the probe. Default **`SELECT 1`**. Executed with **`$queryRawUnsafe`**—use only trusted query strings.                              |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async). Receives the same **`PrismaClient`** passed to **`prismaAdapter`**. |
 
 ## Basic usage
 

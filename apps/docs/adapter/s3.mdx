@@ -19,9 +19,9 @@ pnpm add @healthzkit/s3 healthzkit @aws-sdk/client-s3
 
 `s3V3Adapter` accepts `BaseS3Options`:
 
-| Option         | Description                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option         | Description                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 Pass either **`config`** or an existing **`client`** (not both).
 

@@ -86,4 +86,21 @@ describe("src/ioredis.ts", () => {
     expect(result.status).toBe("ok");
     expect(result.metadata).toMatchObject({ role: "master", latencyMs: expect.any(Number) });
   });
+
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const call = vi.fn().mockResolvedValue(undefined);
+    const client = { call } as unknown as Redis;
+    const adapter = ioredisAdapter({
+      client,
+      metadata: async (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(client);
+        return { role: "master" };
+      },
+    });
+    const result = await adapter.check(context);
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({ role: "master", latencyMs: expect.any(Number) });
+  });
 });

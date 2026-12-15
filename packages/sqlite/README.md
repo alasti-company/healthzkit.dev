@@ -29,10 +29,10 @@ Use subpath imports when you want to avoid pulling unused drivers into your bund
 
 Every factory accepts `BaseSqliteOptions`:
 
-| Option     | Description                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                       |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option     | Description                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `query`    | SQL executed for the probe. Default `SELECT 1`.                                                               |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 Pass either connection credentials or an existing `client` (not both). The shape depends on the adapter (see below).
 

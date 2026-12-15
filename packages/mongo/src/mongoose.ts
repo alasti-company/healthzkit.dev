@@ -89,7 +89,7 @@ export function mongooseAdapter(options: MongooseAdapterOptions): HealthAdapter 
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<MongooseConnection>)(conn)
+            ? (options.metadata as MetadataFn<MongooseConnection>)(conn, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

@@ -59,6 +59,26 @@ describe("amqpConnectionManagerAdapter", () => {
     });
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const { connection } = mockConnectionManager();
+    const adapter = amqpConnectionManagerAdapter({
+      connection,
+      metadata: (c, signal) => {
+        expect(signal).toBe(context.signal);
+        expect(c).toBe(connection);
+        return { urls: ["amqp://localhost"] };
+      },
+    });
+    const result = await adapter.check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata).toMatchObject({
+      urls: ["amqp://localhost"],
+      latencyMs: expect.any(Number),
+    });
+  });
+
   test("awaits async metadata hook", async () => {
     const { connection } = mockConnectionManager();
     const adapter = amqpConnectionManagerAdapter({

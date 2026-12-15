@@ -39,7 +39,8 @@ test("requests only queue counts, forwards signal, and merges metadata", async (
     AttributeNames: Object.keys(Attributes),
   });
   expect(send.mock.calls[0]![1]).toEqual({ abortSignal: signal });
-  expect(metadata).toHaveBeenCalledWith(client);
+  expect(metadata).toHaveBeenCalledWith(client, signal);
+  expect(metadata.mock.calls[0]![1]).toBe(signal);
   await adapter.dispose!();
   expect(destroy).not.toHaveBeenCalled();
 });

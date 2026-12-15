@@ -24,12 +24,12 @@ Your app still installs whichever driver you use with Drizzle (for example `pg` 
 
 `drizzleAdapter` accepts:
 
-| Option     | Description                                                                                                                                  |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `db`       | Your Drizzle database instance (`PgDatabase`, `MySqlDatabase`, or `BaseSQLiteDatabase`). **Required.**                                       |
-| `driver`   | Override auto-detected driver: `"pg"`, `"mysql"`, or `"sqlite"`. Use when session introspection is ambiguous or you want an explicit probe.  |
-| `query`    | SQL string for the probe. Default **`SELECT 1`**.                                                                                            |
-| `metadata` | Optional `(client) => Record<string, unknown>` (sync or async). Receives the underlying driver client from `db.session.client` when present. |
+| Option     | Description                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db`       | Your Drizzle database instance (`PgDatabase`, `MySqlDatabase`, or `BaseSQLiteDatabase`). **Required.**                                               |
+| `driver`   | Override auto-detected driver: `"pg"`, `"mysql"`, or `"sqlite"`. Use when session introspection is ambiguous or you want an explicit probe.          |
+| `query`    | SQL string for the probe. Default **`SELECT 1`**.                                                                                                    |
+| `metadata` | Optional `(client, signal) => Record<string, unknown>` (sync or async). Receives the underlying driver client from `db.session.client` when present. |
 
 For typed `metadata`, pass a second generic at the call site (your app already has the driver types):
 

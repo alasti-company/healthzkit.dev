@@ -68,7 +68,7 @@ your installed driver version.
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | HTTP / fetch                                   | Yes; combines the context signal with its own timer                                                                                                                    | Adapter `timeout` bounds the request; the response body is released after the check.                                                                                                                                                                                                                                          |
 | S3 and DynamoDB / AWS v3                       | Yes; `send` receives `abortSignal`                                                                                                                                     | Set `requestHandler` connection and request/socket timeouts, plus `maxAttempts`. Credentials providers and custom handlers need their own bounds.                                                                                                                                                                             |
-| SQS / AWS v3                                   | Yes; `send` receives `abortSignal`                                                                                                                                     | Set `requestHandler` connection and request/socket timeouts, plus `maxAttempts`. The adapter's `config` shortcut uses SDK defaults unless you set them. Metadata hooks receive only the client and need their own bounds.                                                                                                     |
+| SQS / AWS v3                                   | Yes; `send` receives `abortSignal`                                                                                                                                     | Set `requestHandler` connection and request/socket timeouts, plus `maxAttempts`. The adapter's `config` shortcut uses SDK defaults unless you set them. Metadata hooks receive the signal as their second argument.                                                                                                           |
 | Azure Service Bus                              | Yes; `getQueueRuntimeProperties` receives `abortSignal`, combined with the adapter's `operationTimeoutMs` deadline                                                     | Set `operationTimeoutMs` (default 2000) below the check `timeout`. Owned clients default to `retryOptions.maxRetries: 0`; supplied clients keep their own retry options. Custom credentials and HTTP clients can ignore the signal and need their own bounds.                                                                 |
 | Elasticsearch                                  | Yes; `cluster.health` request `signal`                                                                                                                                 | Set client `requestTimeout` and `maxRetries`.                                                                                                                                                                                                                                                                                 |
 | Postgres and CockroachDB / pg                  | No; `query()` and `pool.connect()` take no signal, and the only cancel is a backend-pid CancelRequest that can hit the next query on a pooled connection               | Use `connectionTimeoutMillis`, `query_timeout`, and server `statement_timeout`. A client query timeout may leave server work running; use a server limit too. Borrowed clients are released when work settles.                                                                                                                |
@@ -94,11 +94,42 @@ your installed driver version.
 | Node / `statfs` (`diskAdapter`)                | No; `statfs` options carry only `bigint`, and a signal passed to it is ignored                                                                                         | No driver setting applies. The adapter checks the signal before and after the call; a core timeout does not stop pending filesystem I/O.                                                                                                                                                                                      |
 | Drizzle                                        | Follows selected adapter                                                                                                                                               | Configure the underlying pg, postgres.js, MySQL, or SQLite client as above.                                                                                                                                                                                                                                                   |
 
-Metadata hooks receive the client but do not receive `CheckContext`. Give their
-additional operations driver timeouts too. Canceling a supported health operation
-does not cancel unrelated work or forcibly close a caller-owned client. If a driver
-ignores cancellation or never settles, the check continues returning its timeout
-without launching more underlying work. Use [scheduling](/guide/scheduling) to
+### Metadata hook signal
+
+Adapter `metadata` hooks receive the check's `AbortSignal` as an optional second
+argument: `(client, signal) => metadata`. The HTTP adapter's hook receives the
+`Response` first. `signal` is the same object as `context.signal` in `check()`, or
+`undefined` when you call `check()` without a context. Hooks that take only the client
+keep working, and their type still checks.
+
+Pass `signal` only to a call that already accepts a per-operation abort, such as the
+calls in the “Yes” rows above:
+
+```ts
+import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { s3V3Adapter } from "@healthzkit/s3";
+
+const s3 = new S3Client({ region: "us-east-1", maxAttempts: 2 });
+
+const storage = s3V3Adapter({
+  client: s3,
+  metadata: async (client, signal) => {
+    const bucket = await client.send(new HeadBucketCommand({ Bucket: "uploads" }), {
+      abortSignal: signal,
+    });
+    return { bucketRegion: bucket.BucketRegion };
+  },
+});
+```
+
+For a “No” driver, the hook has nothing to forward the signal to. Give its extra
+operations their own driver timeouts, and do not close a supplied client to stop them.
+Using the signal is optional. Adapters merge the object your hook returns without
+changing it, and an aborted hook call does not decide the result: the check deadline
+does. Canceling a supported health operation does not cancel unrelated work or
+forcibly close a caller-owned client. If a driver ignores cancellation or never
+settles, the check continues returning its timeout without launching more
+underlying work. Use [scheduling](/guide/scheduling) to
 control normal check frequency; it does not replace driver timeouts.
 
 ## Official adapters

@@ -54,7 +54,7 @@ export function drizzleAdapter<TDb extends DrizzleInstance, TClient = unknown>(
   options: DrizzleAdapterOptions<TDb, TClient>,
 ): HealthAdapter {
   return {
-    async check(): Promise<AdapterResult> {
+    async check(context): Promise<AdapterResult> {
       try {
         const db = options.db;
         const driver = options.driver ?? detectDriver(db);
@@ -66,7 +66,7 @@ export function drizzleAdapter<TDb extends DrizzleInstance, TClient = unknown>(
         const latencyMs = Date.now() - start;
         const metadataResult =
           options.metadata && client !== undefined
-            ? options.metadata(client as TClient)
+            ? options.metadata(client as TClient, context?.signal)
             : undefined;
         const metadata = metadataResult instanceof Promise ? await metadataResult : metadataResult;
 

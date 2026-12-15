@@ -22,9 +22,9 @@ Both clients are optional peers: install only the stack you use.
 
 Every factory accepts a small common shape (see `BaseKafkaOptions` in the package):
 
-| Option         | Description                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async) merged into the check metadata alongside `latencyMs`. |
+| Option         | Description                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into the check metadata alongside `latencyMs`. |
 
 Pass either client configuration or an existing client/producer/consumer—not both. The shape depends on the adapter (see below).
 

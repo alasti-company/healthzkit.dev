@@ -83,16 +83,16 @@ const adapter = httpAdapter({
 
 ## Options
 
-| Option                    | Description                                                                            |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| **`url`**                 | Target URL (`string` or `URL`). Required.                                              |
-| **`method`**              | HTTP method. Default **`GET`**.                                                        |
-| **`headers`**             | Request headers.                                                                       |
-| **`body`**                | Request body for POST, PUT, or PATCH (`string` or `Uint8Array`).                       |
-| **`expectedStatusCodes`** | Status codes treated as success. Default **`[200, 204]`**.                             |
-| **`timeout`**             | Request timeout in ms. Default **5000**. Aborts with a clear timeout error.            |
-| **`followRedirects`**     | When **`false`**, uses `redirect: "manual"`. Default **`true`** (follow redirects).    |
-| **`metadata`**            | Optional `(response) => Record<string, unknown>` (sync or async) merged into metadata. |
+| Option                    | Description                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| **`url`**                 | Target URL (`string` or `URL`). Required.                                                      |
+| **`method`**              | HTTP method. Default **`GET`**.                                                                |
+| **`headers`**             | Request headers.                                                                               |
+| **`body`**                | Request body for POST, PUT, or PATCH (`string` or `Uint8Array`).                               |
+| **`expectedStatusCodes`** | Status codes treated as success. Default **`[200, 204]`**.                                     |
+| **`timeout`**             | Request timeout in ms. Default **5000**. Aborts with a clear timeout error.                    |
+| **`followRedirects`**     | When **`false`**, uses `redirect: "manual"`. Default **`true`** (follow redirects).            |
+| **`metadata`**            | Optional `(response, signal) => Record<string, unknown>` (sync or async) merged into metadata. |
 
 Unexpected status codes return **`fail`** with a message like `Unexpected status code: 503 Service Unavailable`. Network errors and other thrown values return **`fail`** with the caught error.
 

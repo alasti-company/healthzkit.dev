@@ -104,7 +104,7 @@ upstashAdapter({ client: Redis.fromEnv() });
 Shared options on every adapter:
 
 - **`command`** — Command to run. Default `"PING"`. For node-redis this is split on spaces and passed to `sendCommand` (e.g. `"ECHO x"`). For Upstash, non-`PING` commands use `exec` with parsed tokens.
-- **`metadata`** — Optional `(client) => Promise<Record<string, unknown>>`. Merged into the check result with `latencyMs`.
+- **`metadata`** — Optional `(client, signal) => Promise<Record<string, unknown>>`. Merged into the check result with `latencyMs`.
 
 Connection options (mutually exclusive per adapter):
 

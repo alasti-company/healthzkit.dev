@@ -52,7 +52,7 @@ export function memjsAdapter(options: MemjsAdapterOptions): HealthAdapter {
 
   return withDisposal(
     {
-      async check(): Promise<AdapterResult> {
+      async check(context): Promise<AdapterResult> {
         try {
           const key = options.key ?? "healthzkit:healthcheck";
           if (!key || /\s/.test(key) || key.includes("\0") || Buffer.byteLength(key) > 250) {
@@ -62,7 +62,7 @@ export function memjsAdapter(options: MemjsAdapterOptions): HealthAdapter {
           const start = Date.now();
           await client.get(key);
           const latencyMs = Date.now() - start;
-          return buildResult(latencyMs, await options.metadata?.(client));
+          return buildResult(latencyMs, await options.metadata?.(client, context?.signal));
         } catch (error) {
           return buildErrorResult(error);
         }

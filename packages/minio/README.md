@@ -96,11 +96,11 @@ Provide **`config`** or **`client`**, not both.
 
 ## Options
 
-| Option         | Description                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| **`config`**   | `ClientOptions` for a lazily created client.                                                          |
-| **`client`**   | Existing `minio` `Client`.                                                                            |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option         | Description                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| **`config`**   | `ClientOptions` for a lazily created client.                                                                  |
+| **`client`**   | Existing `minio` `Client`.                                                                                    |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 ## Check result
 

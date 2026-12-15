@@ -60,7 +60,7 @@ export function s3V3Adapter(options: S3V3AdapterOptions): HealthAdapter {
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
-            ? (options.metadata as MetadataFn<S3Client>)(client)
+            ? (options.metadata as MetadataFn<S3Client>)(client, context?.signal)
             : undefined;
           const metadata =
             metadataResult instanceof Promise ? await metadataResult : metadataResult;

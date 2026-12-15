@@ -83,11 +83,11 @@ Provide **`config`** or **`client`**, not both.
 
 ## Options
 
-| Option         | Description                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| **`config`**   | `ClientOptions` for a lazily created client. Default node: `http://localhost:9200`.                   |
-| **`client`**   | Existing `@elastic/elasticsearch` `Client`.                                                           |
-| **`metadata`** | Optional `(client) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option         | Description                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| **`config`**   | `ClientOptions` for a lazily created client. Default node: `http://localhost:9200`.                           |
+| **`client`**   | Existing `@elastic/elasticsearch` `Client`.                                                                   |
+| **`metadata`** | Optional `(client, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 ## Check result
 

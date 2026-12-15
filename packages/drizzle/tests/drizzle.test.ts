@@ -191,6 +191,18 @@ describe("drizzleAdapter", () => {
     expect(result.metadata?.latencyMs).toBeGreaterThanOrEqual(0);
   });
 
+  test("passes the check signal to the metadata hook", async () => {
+    const context = { signal: new AbortController().signal };
+    const db = mockPgDb();
+    const metadata = vi.fn((_client: unknown, _signal?: AbortSignal) => ({ pool: "primary" }));
+    const result = await drizzleAdapter({ db: db as never, metadata }).check(context);
+
+    expect(result.status).toBe("ok");
+    expect(result.metadata?.pool).toBe("primary");
+    expect(metadata.mock.calls[0]![0]).toBe(db.session.client);
+    expect(metadata.mock.calls[0]![1]).toBe(context.signal);
+  });
+
   test("includes async metadata from underlying client", async () => {
     const db = mockPgDb();
     const result = await drizzleAdapter({

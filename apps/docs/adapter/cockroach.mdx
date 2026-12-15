@@ -17,10 +17,10 @@ pnpm add @healthzkit/cockroach pg
 
 `cockroachPgAdapter` accepts `BaseCockroachOptions`:
 
-| Option         | Description                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| **`query`**    | SQL string executed for the probe. Default **`SELECT 1`**.                                        |
-| **`metadata`** | Optional async `(client) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
+| Option         | Description                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| **`query`**    | SQL string executed for the probe. Default **`SELECT 1`**.                                                |
+| **`metadata`** | Optional async `(client, signal) => Record<string, unknown>` merged into check metadata with `latencyMs`. |
 
 Pass either **`connectionString`** or **`client`** (not both).
 

@@ -24,9 +24,9 @@ Both resolve to the same factory. Use the subpath when you want a dedicated entr
 
 `BaseHttpOptions`:
 
-| Option         | Description                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| **`metadata`** | Optional `(response) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
+| Option         | Description                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| **`metadata`** | Optional `(response, signal) => Record<string, unknown>` (sync or async) merged into metadata with `latencyMs`. |
 
 ## `httpAdapter`
 
