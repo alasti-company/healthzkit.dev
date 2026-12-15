@@ -11,7 +11,7 @@ function mockDatabase(
   const prepare = vi.fn(
     overrides.prepare ??
       ((sql: string) => {
-        sql;
+        void sql;
         return { get };
       }),
   );
