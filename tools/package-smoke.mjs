@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatMissingPackedFiles, missingPackedFiles } from "./packed-declarations.mjs";
 
 // Deliberately outside the workspace: no source aliases or workspace symlinks.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,11 +19,15 @@ try {
   ];
   const dependencies = {};
   const entrypoints = [];
+  const incompletePacks = [];
   for (const directory of directories) {
     const pkg = await manifest(join(directory, "package.json"));
     run("vp", ["pm", "pack", "--", "--pack-destination", temporary, "--ignore-scripts"], directory);
     const filename = `${pkg.name.replace(/^@/, "").replaceAll("/", "-")}-${pkg.version}.tgz`;
-    dependencies[pkg.name] = `file:${join(temporary, filename)}`;
+    const tarball = join(temporary, filename);
+    dependencies[pkg.name] = `file:${tarball}`;
+    const missing = await missingPackedFiles(pkg, tarball);
+    if (missing.length > 0) incompletePacks.push({ pkg, tarball, missing });
     for (const subpath of Object.keys(pkg.exports)) {
       if (subpath !== "./package.json") {
         entrypoints.push(pkg.name + (subpath === "." ? "" : subpath.slice(1)));
@@ -38,6 +43,8 @@ try {
       dependencies[name] = installed.version;
     }
   }
+  // A consumer can still typecheck without a declaration, so check the tarballs directly.
+  if (incompletePacks.length > 0) throw new Error(formatMissingPackedFiles(incompletePacks));
   // Declaration emit uses the TypeScript 7.1 beta. The packed consumer
   // typechecks with the catalog compiler, which the Prisma package keeps,
   // because @prisma/client's peer range does not accept that prerelease.
