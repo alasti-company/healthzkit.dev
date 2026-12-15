@@ -1,0 +1,13 @@
+diff --git a/dist/tsdown/dist-B__pepv9.js b/dist/tsdown/dist-B__pepv9.js
+index 1c46f611c364cdc878895b67d65f24d0da04476f..5b42810d75426c37b74f2d6b050e0cec5a16a6f2 100644
+--- a/dist/tsdown/dist-B__pepv9.js
++++ b/dist/tsdown/dist-B__pepv9.js
+@@ -1054,7 +1054,7 @@ function createGeneratePlugin(options) {
+ 					const mod = this.getModuleInfo(id);
+ 					const dtsId = filename_to_dts(id, languageContext);
+ 					const isDtsOnlyEntry = dtsOnlyEntries.get(dtsId)?.id === id;
+-					const isEntry = isDtsOnlyEntry || !!mod?.isEntry && (!entryMatcher || entryMatcher(a.relative(cwd, id)));
++					const isEntry = isDtsOnlyEntry || (!!mod?.isEntry || inputAliasMap.has(id)) && (!entryMatcher || entryMatcher(a.relative(cwd, id)));
+ 					dtsMap.set(dtsId, {
+ 						code,
+ 						id,
