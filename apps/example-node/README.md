@@ -33,8 +33,9 @@ Send SIGTERM or Ctrl-C to the **Node process** to exercise shutdown. The app own
 - `/healthz/ready` uses a 5s scheduled database check; it is not an instantaneous outage detector. The initial request shares the first refresh. Stale cached results follow healthzkit's documented interval-plus-timeout rule.
 - `output.exposeError` and `output.exposeMetadata` are both false. Driver errors and adapter metadata stay off the public response. Application errors are generic too. Keep health endpoints internal via your network policy or ingress configuration.
 - On SIGTERM/SIGINT, `kit.beginDrain()` makes readiness return the kit's standard fail response with HTTP 503 immediately, new business requests get 503, and scheduling stops. Liveness stays 200 while draining.
-- The server stays open for 5s to allow endpoint changes to propagate, then stops accepting connections and waits for active requests. Only then does the application call `await kit.close()` and `pool.end()`. `close()` waits for checks already in flight and does not end the shared pool.
-- Repeated signals share one shutdown. A hard 25s deadline exits with failure if HTTP or pool cleanup stalls. Tune the propagation delay and deadline for your load balancer; Kubernetes grace must remain longer than the deadline.
+- The server stays open for 5s to allow endpoint changes to propagate, then stops accepting connections and waits for active requests. Only then does the application call `await kit.close()` and `pool.end()`. `close()` aborts the signals of checks already in flight, waits for them to settle, and does not end the shared pool.
+- The kit is created with `closeTimeoutMs: 5_000`. `pg` ignores the abort signal, so a hung database check makes `close()` reject with `HealthKitCloseTimeoutError`. Shutdown then logs `Health checks exceeded the 5000ms close deadline` and exits with status 1 without calling `pool.end()`, which would wait for the hung check's borrowed client.
+- Repeated signals share one shutdown. A hard 25s deadline exits with failure as the last resort if HTTP close, `pool.end()`, or anything else the kit deadline does not cover stalls. Tune the propagation delay and deadline for your load balancer; Kubernetes grace must remain longer than the deadline.
 
 ## Container and Kubernetes
 
@@ -63,4 +64,4 @@ vp run --filter @healthzkit/example-node test
 vp check
 ```
 
-Unit tests cover probe separation, error redaction, shared-pool ownership, shutdown ordering/idempotence, and the hard deadline with a mocked database. They do not replace a real database/container/cluster smoke test.
+Unit tests cover probe separation, error redaction, shared-pool ownership, shutdown ordering/idempotence, the kit close deadline rejecting before the hard deadline when a check hangs, and the hard deadline with a mocked database. They do not replace a real database/container/cluster smoke test.
