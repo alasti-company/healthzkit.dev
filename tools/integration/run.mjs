@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 
 const supported = [
   "postgres",
+  "cockroach",
   "redis",
   "bullmq",
   "rabbitmq",

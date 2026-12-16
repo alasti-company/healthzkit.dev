@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 15
     env:
       HEALTHZKIT_POSTGRES_URL: postgres://healthzkit:healthzkit@127.0.0.1:55432/healthzkit
+      HEALTHZKIT_COCKROACH_URL: postgres://healthzkit@127.0.0.1:56257/healthzkit
       HEALTHZKIT_REDIS_URL: redis://127.0.0.1:56379
       HEALTHZKIT_RABBITMQ_URL: amqp://healthzkit:healthzkit@127.0.0.1:55672
       HEALTHZKIT_KAFKA_URL: 127.0.0.1:59092

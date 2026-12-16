@@ -143,6 +143,30 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  cockroach:
+    image: cockroachdb/cockroach:v26.2.14
+    command:
+      [
+        "start-single-node",
+        "--insecure",
+        "--store=type=mem,size=1GiB",
+        "--cache=128MiB",
+        "--max-sql-memory=256MiB",
+      ]
+    environment:
+      COCKROACH_DATABASE: healthzkit
+      COCKROACH_USER: healthzkit
+    ports:
+      - "127.0.0.1:56257:26257"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -f /cockroach/init_success && cockroach sql --insecure --host=127.0.0.1:26257 -u healthzkit -d healthzkit -e 'SELECT 1'",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
   valkey:
     image: valkey/valkey:8-alpine
     ports:

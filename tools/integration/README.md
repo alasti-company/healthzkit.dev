@@ -14,6 +14,7 @@ vp run -r build
 trap 'docker compose -f tools/integration/compose.yml down -v --remove-orphans --timeout 10' EXIT
 docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180
 export HEALTHZKIT_POSTGRES_URL=postgres://healthzkit:healthzkit@127.0.0.1:55432/healthzkit
+export HEALTHZKIT_COCKROACH_URL=postgres://healthzkit@127.0.0.1:56257/healthzkit
 export HEALTHZKIT_REDIS_URL=redis://127.0.0.1:56379
 export HEALTHZKIT_RABBITMQ_URL=amqp://healthzkit:healthzkit@127.0.0.1:55672
 export HEALTHZKIT_KAFKA_URL=127.0.0.1:59092
@@ -45,6 +46,13 @@ docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180 
 vp run --no-cache test:integration s3 sqs dynamo
 ```
 
+The CockroachDB suite uses its own single-node service:
+
+```bash
+docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180 cockroach
+vp run --no-cache test:integration cockroach
+```
+
 The Node runner sets `HEALTHZKIT_INTEGRATION=1` on Windows and Unix, disables nested
 task caching, runs each suite once, and imposes a three-minute process ceiling.
 Use the outer `--no-cache` too so cached root tasks cannot suppress execution.
@@ -58,6 +66,7 @@ be reachable from the host running tests. Compose's external listener is fixed t
 | Service image                          | Real driver coverage                     | Scenarios                                                                                                                                            |
 | -------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Postgres 17 Alpine                     | `pg` 8                                   | Repeated probes, SQL error, borrowed connection release, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
+| CockroachDB v26.2.14 (single-node)     | `pg` 8 via `@healthzkit/cockroach`       | Repeated probes, SQL error, borrowed connection release, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
 | Redis 7 Alpine                         | `ioredis` 5                              | Repeated probes, command error, supplied connection survives `kit.close()`, owned connection disconnects, refused connection stops reconnecting      |
 | Redis 7 Alpine                         | BullMQ 5                                 | Repeated empty-queue count reads, supplied Queue survives `kit.close()`, closed Queue, refused connection; no adapter-owned client and no probe jobs |
 | RabbitMQ 4.1 Alpine                    | `amqplib` 2, `amqp-connection-manager` 5 | Channel release, supplied connection survives `kit.close()`, owned connection closes, refused handshake, owned manager reconnect stops               |
@@ -83,6 +92,20 @@ The object-storage image is `pgsty/silo:RELEASE.2026-12-07T07-00-00Z`, not offic
 Docker Hub and Quay no longer serve anonymous pulls of `minio/minio`. Silo speaks the S3 API,
 accepts `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, and serves `/minio/health/live`.
 The adapter under test is the `minio` client.
+
+The CockroachDB service is `cockroachdb/cockroach:v26.2.14`, started with `start-single-node --insecure`.
+v26.2 is the current LTS line (maintenance support to September 2027); v26.4 is newer but is a
+regular release until it is promoted. The patch is pinned so a CI run tests the same server as a
+local run. Single-node clusters need no license key and are not throttled, and insecure mode
+avoids certificates for a disposable loopback-only service. The store is in memory (1 GiB) with a
+128 MiB cache and 256 MiB SQL memory, so the node writes no data files. The image's entrypoint creates the
+`healthzkit` database and user and writes `init_success` once its grants have run. The health check
+waits for that file and then runs `SELECT 1` as `healthzkit` in `healthzkit`, so the service is
+healthy only when the test user can query. It is healthy in about 15 seconds. CockroachDB reports an
+empty `pg_stat_activity`, so the suite observes the adapter's sessions in
+`crdb_internal.cluster_sessions` by `application_name`, ignoring `CLOSED` rows kept by the closed-session
+cache. The first probe also reads `version()` through the metadata callback and requires
+`CockroachDB CCL v26.2.`, so the suite fails if its URL points at Postgres.
 
 The AWS endpoint is `localstack/localstack:4.12` with only S3, SQS, and DynamoDB enabled and
 loaded at startup; the health check waits until all three report `running`. LocalStack
@@ -143,9 +166,8 @@ what would have to change before it joins this suite.
   local emulator that speaks its REST protocol. A committed local-server test for request
   building and abort would run under `vp test`, not here.
 
-Cockroach, Drizzle, Prisma, SQLite, HTTP, Node, and PaaS adapters are not backed by a
-Compose service here. Cockroach and the query builders are covered only through the
-drivers already listed.
+Drizzle, Prisma, SQLite, HTTP, Node, and PaaS adapters are not backed by a Compose service
+here. The query builders are covered only through the drivers already listed.
 
 ## Time limits and ownership
 
@@ -154,6 +176,8 @@ use one-second driver bounds, Kafka retries are disabled, and MongoDB read/write
 retries are disabled. MySQL disables pool queuing and sets a one-second server
 SELECT execution limit. Owned MySQL pools put that limit in the health query.
 postgres.js uses a one-second connect timeout and a one-second statement timeout.
+CockroachDB pools use a one-second `connectionTimeoutMillis` (passed to owned pools through
+`pgOption`) and one-second `statement_timeout` and `query_timeout` on owned connections.
 node-redis and iovalkey use one-second connect and command limits.
 Elasticsearch requests time out at one second and do not retry. Memcached clients
 use a one-second operation timeout and do not retry. MinIO retries are disabled.
@@ -165,7 +189,7 @@ reconnect interval so a missed `kit.close()` is visible. CI also bounds Compose
 startup to 180 seconds and the whole job to 15 minutes. Test/process deadlines are
 fallback ceilings, not cancellation APIs for driver operations.
 
-Checked-out Postgres and MySQL connections, AMQP channels, and KafkaJS admins are
+Checked-out Postgres, CockroachDB, and MySQL connections, AMQP channels, and KafkaJS admins are
 released after a successful probe and after a failed probe. Supplied clients, pools,
 connections, and BullMQ queues stay open and usable after `kit.close()`. The caller
 closes them in `finally`. Adapter-owned clients and pools close on `kit.close()`,
