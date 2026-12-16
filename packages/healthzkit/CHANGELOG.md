@@ -1,5 +1,16 @@
 # healthzkit
 
+## 0.6.0
+
+### Minor Changes
+
+- 0a65f80: Abort any non-aborted `CheckContext.signal` of in-flight checks with `Error("HealthKit is closing")` as soon as `kit.close()` starts; operations that already timed out retain their timeout reason. Drivers that honor the signal can settle and release borrowed connections without waiting for the check timeout, while drivers that ignore it still run until they settle. Supplied clients remain open, `dispose()` still waits for in-flight work to settle, `close()` suppresses hook events for checks still in flight during shutdown, and `beginDrain()` and `stop()` leave in-flight signals untouched.
+- b8329f7: Add optional `closeTimeoutMs` configuration to bound `kit.close()` across pending checks and adapter disposal. When the deadline expires, attempt every distinct adapter's cleanup and reject with the exported `HealthKitCloseTimeoutError`, even if cleanup hangs. Repeated close calls return the same promise. Omitting the deadline preserves unlimited waiting, and existing check signal cancellation is unchanged.
+
+### Patch Changes
+
+- 84055cc: Include startup probes alongside liveness and readiness in the npm package description.
+
 ## 0.5.1
 
 ### Patch Changes

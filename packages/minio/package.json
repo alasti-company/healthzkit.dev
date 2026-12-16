@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/minio",
-  "version": "0.0.8",
+  "version": "0.1.0",
   "description": "MinIO and S3-compatible object-storage health-check adapter for healthzkit.",
   "keywords": [
     "health-check",

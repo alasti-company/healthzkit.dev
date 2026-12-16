@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/http",
-  "version": "0.0.9",
+  "version": "0.1.0",
   "description": "HTTP/HTTPS endpoint health-check adapter for healthzkit using global fetch.",
   "keywords": [
     "fetch",

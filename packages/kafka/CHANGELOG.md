@@ -1,5 +1,17 @@
 # @healthzkit/kafka
 
+## 0.2.0
+
+### Minor Changes
+
+- 38f567b: Pass the check's `AbortSignal` to adapter `metadata` hooks as an optional second argument: `MetadataFn<TClient>` is now `(client, signal?) => metadata`, and the HTTP hook is `(response, signal?) => metadata`. The signal is the same object as `CheckContext.signal`, or `undefined` when `check()` runs without a context. Existing one-argument hooks keep working and still typecheck. Forward the signal only to driver calls that accept a per-operation abort; adapters do not cancel hook work themselves, do not close supplied clients, and merge the hook's returned metadata unchanged.
+
+### Patch Changes
+
+- ca17c66: `nodeRdKafkaAdapter` with `config` now works under plain Node ESM. Node exposes only `Consumer` as a named export of the CommonJS `node-rdkafka` package, so every adapter-owned check failed with a `... is not a constructor` TypeError outside bundlers and Vitest; the adapter now reads `Producer` from the module's default export. The owned producer's connect and metadata requests use a 5000 ms `timeout` instead of node-rdkafka's 30 s default, which ignores librdkafka socket settings, an owned check returns as soon as its check signal aborts (the connect or metadata request it leaves running ends within that bound, and `kit.close()` waits for it before disconnecting), and concurrent checks share one connect attempt, so a refused connect no longer leaves a second check pending forever. `kit.close()` no longer rejects with "Producer not connected" when the owned producer never connected. Supplied clients behave as before.
+- Updated dependencies [38f567b]
+  - @healthzkit/shared@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

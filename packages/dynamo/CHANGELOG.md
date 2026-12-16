@@ -1,5 +1,20 @@
 # @healthzkit/dynamo
 
+## 1.0.0
+
+### Major Changes
+
+- 0573082: Remove the AWS SDK v2 exports. `dynamoV2Adapter`, `s3V2Adapter`, `@healthzkit/dynamo/v2`, and `@healthzkit/s3/v2` are gone. Use `dynamoV3Adapter` from `@healthzkit/dynamo` or `@healthzkit/dynamo/v3`, and `s3V3Adapter` from `@healthzkit/s3` or `@healthzkit/s3/v3`.
+
+### Minor Changes
+
+- 38f567b: Pass the check's `AbortSignal` to adapter `metadata` hooks as an optional second argument: `MetadataFn<TClient>` is now `(client, signal?) => metadata`, and the HTTP hook is `(response, signal?) => metadata`. The signal is the same object as `CheckContext.signal`, or `undefined` when `check()` runs without a context. Existing one-argument hooks keep working and still typecheck. Forward the signal only to driver calls that accept a per-operation abort; adapters do not cancel hook work themselves, do not close supplied clients, and merge the hook's returned metadata unchanged.
+
+### Patch Changes
+
+- Updated dependencies [38f567b]
+  - @healthzkit/shared@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

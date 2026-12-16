@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/cockroach",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CockroachDB health-check adapter for healthzkit via the PostgreSQL wire protocol (pg).",
   "keywords": [
     "cockroach",
