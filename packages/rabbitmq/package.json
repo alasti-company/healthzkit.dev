@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/rabbitmq",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "RabbitMQ health-check adapters for healthzkit (amqplib and amqp-connection-manager).",
   "keywords": [
     "amqp",

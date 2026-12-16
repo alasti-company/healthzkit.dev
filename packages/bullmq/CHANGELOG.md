@@ -1,5 +1,12 @@
 # @healthzkit/bullmq
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [38f567b]
+  - @healthzkit/shared@0.2.0
+
 ## 0.2.0
 
 ### Minor Changes
