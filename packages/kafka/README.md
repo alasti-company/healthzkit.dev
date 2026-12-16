@@ -74,11 +74,11 @@ const adapter = kafkajsAdapter({
 
 **Peer:** `node-rdkafka` ≥ 3.
 
-Each check fetches broker metadata via `getMetadata()` when the client is already connected, or `connect({}, cb)` otherwise. That exercises the broker path without producing or consuming messages.
+Each check fetches broker metadata via `getMetadata()` when the client is already connected, or `connect()` first otherwise. That exercises the broker path without producing or consuming messages.
 
 ### Config
 
-The adapter lazily imports `node-rdkafka`, constructs `new Producer(config)` once, and reuses it across checks.
+The adapter lazily imports `node-rdkafka`, constructs `new Producer(config)` once, and reuses it across checks. Its connect and metadata requests use a 5000 ms `timeout`, because node-rdkafka otherwise waits 30 s and does not apply librdkafka socket settings to that wait. `kit.close()` disconnects the producer when it is connected and skips one that never connected.
 
 ```ts
 import { nodeRdKafkaAdapter } from "@healthzkit/kafka";
@@ -92,7 +92,7 @@ const adapter = nodeRdKafkaAdapter({
 
 ### Existing client
 
-Pass **`client`** as an existing `Producer` or `KafkaConsumer` from your app. The adapter reuses that instance across checks.
+Pass **`client`** as an existing `Producer` or `KafkaConsumer` from your app. The adapter reuses that instance across checks. It keeps node-rdkafka's default timeouts, and `kit.close()` never disconnects it.
 
 ```ts
 import { Producer } from "node-rdkafka";

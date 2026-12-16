@@ -19,7 +19,7 @@ describe("nodeRdKafkaAdapter disposal", () => {
     const construct = vi.fn(function () {
       return resource;
     });
-    vi.doMock("node-rdkafka", () => ({ Producer: construct }));
+    vi.doMock("node-rdkafka", () => ({ default: { Producer: construct } }));
     return { resource, cleanup, construct };
   }
 
@@ -51,5 +51,78 @@ describe("nodeRdKafkaAdapter disposal", () => {
     await nodeRdKafkaAdapter({ config: { "metadata.broker.list": "localhost:9092" } }).dispose!();
     expect(construct).not.toHaveBeenCalled();
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  test("skips cleanup when the owned producer never connected", async () => {
+    let connected = false;
+    const disconnect = vi.fn(() => {
+      if (!connected) throw new Error("Producer not connected");
+    });
+    const resource = {
+      isConnected: () => connected,
+      connect: vi.fn((_options: unknown, done: (error: Error) => void) =>
+        done(new Error("Broker transport failure")),
+      ),
+      getMetadata: vi.fn(),
+      disconnect,
+    };
+    const Producer = vi.fn(function () {
+      return resource;
+    });
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
+    const adapter = nodeRdKafkaAdapter({ config: { "metadata.broker.list": "127.0.0.1:1" } });
+    expect(await adapter.check()).toMatchObject({
+      status: "fail",
+      error: new Error("Broker transport failure"),
+    });
+    expect(resource.connect).toHaveBeenCalledOnce();
+    await expect(adapter.dispose!()).resolves.toBeUndefined();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(resource.getMetadata).not.toHaveBeenCalled();
+  });
+
+  test("bounds owned connects and shares one connect across concurrent checks", async () => {
+    let connected = false;
+    let finishConnect!: (error?: Error) => void;
+    const connect = vi.fn((_options: unknown, done: (error?: Error) => void) => {
+      finishConnect = (error) => {
+        connected = !error;
+        done(error);
+      };
+    });
+    const getMetadata = vi.fn((_options: unknown, done: (error: undefined) => void) =>
+      done(undefined),
+    );
+    const resource = { isConnected: () => connected, connect, getMetadata, disconnect: vi.fn() };
+    const Producer = vi.fn(function () {
+      return resource;
+    });
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
+    const adapter = nodeRdKafkaAdapter({ config: { "metadata.broker.list": "127.0.0.1:1" } });
+
+    const refused = [adapter.check(), adapter.check()];
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    finishConnect(new Error("Local: Broker transport failure"));
+    expect((await Promise.all(refused)).map((result) => result.status)).toEqual(["fail", "fail"]);
+
+    const recovered = adapter.check();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    finishConnect();
+    expect((await recovered).status).toBe("ok");
+    for (const [options] of [...connect.mock.calls, ...getMetadata.mock.calls]) {
+      expect(options).toEqual({ timeout: 5_000 });
+    }
+  });
+
+  test("leaves a supplied client's connect on driver defaults", async () => {
+    const connect = vi.fn((_options: unknown, done: (error: undefined) => void) => done(undefined));
+    const getMetadata = vi.fn((_options: unknown, done: (error: undefined) => void) =>
+      done(undefined),
+    );
+    const client = { isConnected: () => false, connect, getMetadata, disconnect: vi.fn() };
+    const adapter = nodeRdKafkaAdapter({ client } as never);
+    expect((await adapter.check()).status).toBe("ok");
+    expect(connect).toHaveBeenCalledWith({}, expect.any(Function));
+    expect(getMetadata).toHaveBeenCalledWith({}, expect.any(Function));
   });
 });

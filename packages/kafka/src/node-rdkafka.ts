@@ -4,6 +4,7 @@ import type {
   KafkaConsumer as RdConsumer,
   ProducerGlobalConfig,
   LibrdKafkaError,
+  MetadataOptions,
 } from "node-rdkafka";
 import type { BaseKafkaOptions, MetadataFn } from "./shared.ts";
 import type { HealthAdapter, AdapterResult } from "./shared.ts";
@@ -23,31 +24,37 @@ export interface NodeRdKafkaOptionsWithConfig extends BaseKafkaOptions<RdKafkaCl
 
 export type NodeRdKafkaAdapterOptions = NodeRdKafkaOptionsWithClient | NodeRdKafkaOptionsWithConfig;
 
-function fetchMetadata(client: RdKafkaClient): Promise<void> {
+/**
+ * node-rdkafka's connect and metadata calls wait 30 s by default and ignore
+ * librdkafka socket settings, so bound the adapter-owned client to the core's
+ * default check deadline.
+ */
+const OWNED_TIMEOUT_MS = 5_000;
+
+function fetchMetadata(client: RdKafkaClient, options: MetadataOptions): Promise<void> {
   return new Promise((resolve, reject) => {
-    const onMetadata = (err: LibrdKafkaError | undefined) => {
+    client.getMetadata(options, (err: LibrdKafkaError | undefined) => {
       if (err) reject(err);
       else resolve();
-    };
+    });
+  });
+}
 
-    if (client.isConnected()) {
-      client.getMetadata({}, onMetadata);
-      return;
-    }
-
-    client.connect({}, (err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      client.getMetadata({}, onMetadata);
+function connect(client: RdKafkaClient, options: MetadataOptions): Promise<void> {
+  return new Promise((resolve, reject) => {
+    client.connect(options, (err) => {
+      if (err) reject(err);
+      else resolve();
     });
   });
 }
 
 export function nodeRdKafkaAdapter(options: NodeRdKafkaAdapterOptions): HealthAdapter {
+  const supplied = "client" in options && Boolean(options.client);
+  const metadataOptions: MetadataOptions = supplied ? {} : { timeout: OWNED_TIMEOUT_MS };
   let internalClient: RdProducer | null = null;
   let initPromise: Promise<RdProducer> | null = null;
+  let connecting: Promise<void> | null = null;
 
   async function getClient(): Promise<RdKafkaClient> {
     if ("client" in options && options.client) {
@@ -61,8 +68,10 @@ export function nodeRdKafkaAdapter(options: NodeRdKafkaAdapterOptions): HealthAd
     if (!initPromise) {
       initPromise = (async () => {
         try {
-          const { Producer } = await import("node-rdkafka");
-          internalClient = new Producer(options.config);
+          // node-rdkafka is CommonJS whose named exports Node cannot detect,
+          // so read the constructor from module.exports.
+          const { default: rdkafka } = await import("node-rdkafka");
+          internalClient = new rdkafka.Producer(options.config);
           return internalClient;
         } finally {
           initPromise = null;
@@ -73,6 +82,15 @@ export function nodeRdKafkaAdapter(options: NodeRdKafkaAdapterOptions): HealthAd
     return initPromise;
   }
 
+  function ensureConnected(client: RdKafkaClient): Promise<void> {
+    if (supplied) return connect(client, metadataOptions);
+    // Concurrent connects on one client wait for "ready", which never fires on failure.
+    connecting ??= connect(client, metadataOptions).finally(() => {
+      connecting = null;
+    });
+    return connecting;
+  }
+
   return withDisposal(
     {
       async check(context): Promise<AdapterResult> {
@@ -80,7 +98,8 @@ export function nodeRdKafkaAdapter(options: NodeRdKafkaAdapterOptions): HealthAd
           const client = await getClient();
           const start = Date.now();
 
-          await fetchMetadata(client);
+          if (!client.isConnected()) await ensureConnected(client);
+          await fetchMetadata(client, metadataOptions);
 
           const latencyMs = Date.now() - start;
           const metadataResult = options.metadata
@@ -96,10 +115,12 @@ export function nodeRdKafkaAdapter(options: NodeRdKafkaAdapterOptions): HealthAd
       },
     },
     async () => {
-      if (internalClient)
-        await new Promise<void>((resolve, reject) => {
-          internalClient!.disconnect((error) => (error ? reject(error) : resolve()));
-        });
+      const client = internalClient;
+      // A producer that never connected (or already dropped its connection) has nothing to release.
+      if (!client?.isConnected()) return;
+      await new Promise<void>((resolve, reject) => {
+        client.disconnect((error) => (error ? reject(error) : resolve()));
+      });
     },
   );
 }
