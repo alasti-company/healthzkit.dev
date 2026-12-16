@@ -39,6 +39,8 @@ overrides:
   "decode-uri-component@0.2.2": 0.5.1
   # minio 8.0.7 depends on stream-json 1.x. 3.9.0 changes the JSONL entry; the minio patch follows it.
   "minio>stream-json": 3.9.0
+  # bullmq 5.x pins semver 7.8.5 exactly (GHSA-rfgr-cjwv-66j6). Remove when the 5.x line ships semver >= 7.8.6.
+  "bullmq>semver": 7.8.6
 
 # Remove the tar patches when the native build tools support the tar v8 API.
 # Remove the decode-uri-component patch when query-string can import 0.5.x directly.
