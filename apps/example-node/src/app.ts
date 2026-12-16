@@ -8,6 +8,7 @@ export function createApplication(pool: Pool) {
   const kit = createHealthKit({
     output: { exposeError: false, exposeMetadata: false },
     defaults: { timeout: 2_000 },
+    closeTimeoutMs: 5_000,
     checks: [
       {
         name: "process",

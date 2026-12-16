@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { HealthKitCloseTimeoutError } from "healthzkit";
 import type { Pool } from "pg";
 import { createApplication } from "../src/app.ts";
 import { createShutdown } from "../src/shutdown.ts";
@@ -83,6 +84,9 @@ describe("shutdown", () => {
       closeServer: async () => {
         events.push("server");
       },
+      closeKit: async () => {
+        events.push("kit");
+      },
       closePool: async () => {
         events.push("pool");
       },
@@ -95,7 +99,7 @@ describe("shutdown", () => {
     expect(events).toEqual(["drain"]);
     await vi.advanceTimersByTimeAsync(5_000);
     await first;
-    expect(events).toEqual(["drain", "server", "pool"]);
+    expect(events).toEqual(["drain", "server", "kit", "pool"]);
     await vi.advanceTimersByTimeAsync(25_000);
     expect(forceExit).not.toHaveBeenCalled();
   });
@@ -103,10 +107,12 @@ describe("shutdown", () => {
   it("enforces a hard deadline when active requests cannot finish", async () => {
     vi.useFakeTimers();
     const forceExit = vi.fn();
+    const closeKit = vi.fn();
     const closePool = vi.fn();
     const shutdown = createShutdown({
       beginDrain: vi.fn(),
       closeServer: () => new Promise<void>(() => {}),
+      closeKit,
       closePool,
       forceExit,
       drainMs: 5_000,
@@ -115,6 +121,45 @@ describe("shutdown", () => {
     void shutdown();
     await vi.advanceTimersByTimeAsync(25_000);
     expect(forceExit).toHaveBeenCalledOnce();
+    expect(closeKit).not.toHaveBeenCalled();
     expect(closePool).not.toHaveBeenCalled();
+  });
+
+  it("rejects on the kit close deadline before the hard deadline when a check hangs", async () => {
+    vi.useFakeTimers();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { pool, query, end } = mockPool();
+    query.mockImplementation(() => new Promise(() => {}));
+    const application = createApplication(pool);
+    application.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(query).toHaveBeenCalledOnce();
+    const forceExit = vi.fn();
+    const shutdown = createShutdown({
+      beginDrain: application.beginDrain,
+      closeServer: async () => {},
+      closeKit: application.close,
+      closePool: () => pool.end(),
+      forceExit,
+      drainMs: 5_000,
+      deadlineMs: 25_000,
+    });
+    const result = shutdown().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(errors).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const error = await result;
+    expect(error).toBeInstanceOf(HealthKitCloseTimeoutError);
+    expect(error).toMatchObject({ timeoutMs: 5_000 });
+    expect(errors).toHaveBeenCalledExactlyOnceWith(
+      "Health checks exceeded the 5000ms close deadline",
+    );
+    expect(end).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(forceExit).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });

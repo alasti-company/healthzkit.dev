@@ -26,10 +26,8 @@ const shutdown = createShutdown({
     new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     }),
-  closePool: async () => {
-    await application.close();
-    await pool.end();
-  },
+  closeKit: application.close,
+  closePool: () => pool.end(),
   drainMs: 5_000,
   deadlineMs: 25_000,
   forceExit: () => {
@@ -39,9 +37,6 @@ const shutdown = createShutdown({
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
-    void shutdown().catch(() => {
-      console.error("Shutdown failed");
-      process.exit(1);
-    });
+    void shutdown().catch(() => process.exit(1));
   });
 }
