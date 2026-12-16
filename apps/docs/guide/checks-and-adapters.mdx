@@ -182,6 +182,7 @@ This monorepo publishes optional packages for runtime resources and common infra
 ## Dependencies without an official adapter
 
 Some common dependencies have no `@healthzkit/*` package. Check them with `@healthzkit/http`, an adapter you already use, or a short custom adapter. Each check below runs one read that proves the dependency is reachable and never writes.
+The examples set a `schedule` so readiness reads a cached result instead of calling the dependency on every request (see [Scheduling](/guide/scheduling)).
 
 ### OpenSearch and ClickHouse over HTTP
 
