@@ -1,11 +1,13 @@
 import { memoryUsage } from "node:process";
 import { readCgroupMemoryLimit } from "./cgroup.ts";
-import { positive, buildErrorResult } from "./shared.ts";
+import { positive, buildErrorResult, consecutiveFailures } from "./shared.ts";
 import type { HealthAdapter } from "./shared.ts";
 
 export interface MemoryAdapterBaseOptions {
   /** Process RSS (default) or current isolate's V8 heap usage. Both are bytes. */
   metric?: "rss" | "heapUsed";
+  /** Consecutive over-budget samples before failing (positive safe integer). Default: 1. */
+  failAfterConsecutive?: number;
 }
 
 export interface MemoryAdapterFixedOptions extends MemoryAdapterBaseOptions {
@@ -25,7 +27,7 @@ export interface MemoryAdapterCgroupOptions extends MemoryAdapterBaseOptions {
 export type MemoryAdapterOptions = MemoryAdapterFixedOptions | MemoryAdapterCgroupOptions;
 
 export function memoryAdapter(options: MemoryAdapterOptions): HealthAdapter {
-  const { maxBytes, metric = "rss", useCgroupLimit = false } = options;
+  const { maxBytes, metric = "rss", useCgroupLimit = false, failAfterConsecutive } = options;
   if (typeof useCgroupLimit !== "boolean") {
     throw new TypeError("useCgroupLimit must be a boolean");
   }
@@ -35,6 +37,7 @@ export function memoryAdapter(options: MemoryAdapterOptions): HealthAdapter {
     throw new TypeError("Specify maxBytes or set useCgroupLimit to true");
   }
   if (metric !== "rss" && metric !== "heapUsed") throw new TypeError("Invalid memory metric");
+  const failed = consecutiveFailures(failAfterConsecutive);
   return {
     async check(context) {
       if (context?.signal.aborted) return buildErrorResult(context.signal.reason);
@@ -55,12 +58,13 @@ export function memoryAdapter(options: MemoryAdapterOptions): HealthAdapter {
       try {
         const usedBytes = metric === "rss" ? memoryUsage.rss() : memoryUsage().heapUsed;
         return {
-          status: usedBytes <= limitBytes ? "ok" : "fail",
+          status: failed(!(usedBytes <= limitBytes)) ? "fail" : "ok",
           metadata: {
             metric,
             usedBytes,
             maxBytes: limitBytes,
             ...(cgroupVersion === undefined ? {} : { cgroupVersion }),
+            ...(failAfterConsecutive === undefined ? {} : { failAfterConsecutive }),
           },
         };
       } catch {
