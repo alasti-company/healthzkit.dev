@@ -120,7 +120,24 @@ retired and not tested here.
 These drivers stay mock-tested. Each entry names the version it was checked against and
 what would have to change before it joins this suite.
 
-- Azure Service Bus uses the Azure SDK. The RabbitMQ broker does not cover it.
+- Azure Service Bus (`@azure/service-bus` 7.10.0) was tried against Microsoft's emulator,
+  `mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1` (the same digest as `latest`), with
+  its `mcr.microsoft.com/mssql/server:2022-latest` sidecar. The emulator cannot serve the call the
+  adapter makes. It answers the management read on port 5300 with a queue description that has no
+  `AccessedAt` and no `CountDetails`. `getQueue` and `queueExists` succeed. `getQueueRuntimeProperties`
+  requires `AccessedAt`, so every probe of an existing queue fails with `RestError`
+  `PARSE_ERROR` (HTTP 200). A missing queue does fail as `MessageEntityNotFoundError`. An in-flight
+  abort settles at once and closes the request, but the result carries the SDK's `AbortError` instead
+  of the caller's reason. A supplied client stays usable after `kit.close()`. The adapter has no
+  `dispose`, and the administration client has no `close()`, so an owned client's keep-alive
+  connection was still open 5 s after `kit.close()`. The other cost was also high. The emulator and
+  SQL Server images are 313 MB and 2.2 GB. SQL Server used about 890 MB of memory. Both images need
+  `ACCEPT_EULA=Y`, and the emulator needs its own `Config.json`. The image is distroless with no shell,
+  so Compose `--wait` would need another container to probe its health endpoint. Startup was not the
+  blocker: on the slow local Docker host the emulator was ready 48 s after start, and SQL Server was
+  ready in 12 s. Revisit when an emulator release returns `AccessedAt` and `CountDetails` for a queue,
+  so `getQueueRuntimeProperties` parses. The suite could then cover success, mapped failure, abort, and a
+  supplied client. An owned client could join only if the adapter gains a disposal hook.
 - `mysql` 2.18.1 (last released January 2020) implements only `mysql_native_password`
   (`lib/protocol/Auth.js`). Against the MySQL 8.4 service it fails with
   `ER_NOT_SUPPORTED_AUTH_MODE`: the user is on `caching_sha2_password`, and 8.4 ships
