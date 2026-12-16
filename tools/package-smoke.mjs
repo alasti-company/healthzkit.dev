@@ -232,25 +232,12 @@ void invalid;
   );
   run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], temporary);
   // Vitest's CommonJS interop hides that plain Node ESM sees no named Producer export
-  // on node-rdkafka, so check an owned client against a refused broker here. Reuse the
-  // workspace's native build; a restored dependency cache can hold one compiled for
-  // another Node ABI, and only then build the consumer's own copy.
+  // on node-rdkafka, so check an owned client against a refused broker here, reusing
+  // the workspace's native build of the driver.
   const workspaceRdkafka = await realpath(join(root, "packages/kafka/node_modules/node-rdkafka"));
-  let workspaceRdkafkaLoads = true;
-  try {
-    execFileSync(process.execPath, ["-e", "require(process.argv[1])", workspaceRdkafka], {
-      stdio: "ignore",
-    });
-  } catch {
-    workspaceRdkafkaLoads = false;
-  }
-  if (workspaceRdkafkaLoads) {
-    const rdkafka = join(temporary, "node_modules/node-rdkafka");
-    await rm(rdkafka, { recursive: true, force: true });
-    await symlink(workspaceRdkafka, rdkafka);
-  } else {
-    run("npm", ["rebuild", "node-rdkafka"], temporary);
-  }
+  const rdkafka = join(temporary, "node_modules/node-rdkafka");
+  await rm(rdkafka, { recursive: true, force: true });
+  await symlink(workspaceRdkafka, rdkafka);
   await writeFile(
     join(temporary, "node-rdkafka.mjs"),
     `import assert from 'node:assert/strict';
