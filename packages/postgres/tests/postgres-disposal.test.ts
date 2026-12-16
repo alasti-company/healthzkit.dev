@@ -41,6 +41,18 @@ describe("postgresJsAdapter disposal", () => {
     expect(cleanup).not.toHaveBeenCalled();
   });
 
+  test("uses the normal query path on an owned client without signal support", async () => {
+    const signal = new AbortController().signal;
+    const { resource } = fixture();
+    const adapter = postgresJsAdapter({ connectionString: "postgres://localhost/db" });
+    try {
+      expect((await adapter.check({ signal })).status).toBe("ok");
+      expect(resource.unsafe).toHaveBeenCalledExactlyOnceWith("SELECT 1");
+    } finally {
+      await adapter.dispose!();
+    }
+  });
+
   test("does not initialize an unused resource during disposal", async () => {
     const { cleanup, construct } = fixture();
     await postgresJsAdapter({ connectionString: "postgres://localhost/db" }).dispose!();

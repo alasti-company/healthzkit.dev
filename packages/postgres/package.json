@@ -58,7 +58,7 @@
     "healthzkit": "workspace:*",
     "pg": "^8.23.0",
     "pg-legacy": "catalog:",
-    "postgres": "^3.4.9",
+    "postgres": "^4.3.0",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
