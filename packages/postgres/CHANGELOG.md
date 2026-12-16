@@ -1,5 +1,11 @@
 # @healthzkit/postgres
 
+## 0.3.0
+
+### Minor Changes
+
+- b6f564f: Forward the check signal to adapter-owned postgres.js queries when the driver supports it. Supplied clients and postgres.js 3.x keep their existing behavior.
+
 ## 0.2.0
 
 ### Minor Changes

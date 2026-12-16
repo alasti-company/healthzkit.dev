@@ -1,6 +1,6 @@
 {
   "name": "@healthzkit/postgres",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Postgres health-check adapters for healthzkit (pg and postgres.js).",
   "keywords": [
     "health-check",
