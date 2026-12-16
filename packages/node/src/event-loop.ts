@@ -1,5 +1,5 @@
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
-import { positive, withDisposal, buildErrorResult } from "./shared.ts";
+import { positive, withDisposal, buildErrorResult, consecutiveFailures } from "./shared.ts";
 import type { HealthAdapter, AdapterResult } from "./shared.ts";
 
 export interface EventLoopAdapterOptions {
@@ -9,10 +9,12 @@ export interface EventLoopAdapterOptions {
   resolutionMs?: number;
   /** Fixed background window in integer milliseconds. Default: 1000; at least twice resolution. */
   windowMs?: number;
+  /** Consecutive bad windows before failing (positive safe integer). Default: 1. */
+  failAfterConsecutive?: number;
 }
 
 export function eventLoopAdapter(options: EventLoopAdapterOptions): HealthAdapter {
-  const { maxDelayMs, resolutionMs = 10, windowMs = 1000 } = options;
+  const { maxDelayMs, resolutionMs = 10, windowMs = 1000, failAfterConsecutive } = options;
   positive(maxDelayMs, "maxDelayMs");
   positive(resolutionMs, "resolutionMs", true);
   positive(windowMs, "windowMs", true);
@@ -24,11 +26,13 @@ export function eventLoopAdapter(options: EventLoopAdapterOptions): HealthAdapte
   if (maxDelayMs <= resolutionMs) {
     throw new RangeError("maxDelayMs must be greater than resolutionMs");
   }
+  const failed = consecutiveFailures(failAfterConsecutive);
+  const reported = failAfterConsecutive === undefined ? {} : { failAfterConsecutive };
   const histogram = monitorEventLoopDelay({ resolution: resolutionMs });
   let started = performance.now();
   let snapshot: AdapterResult = {
     status: "fail",
-    metadata: { warmingUp: true, maxDelayMs, resolutionMs, windowMs },
+    metadata: { warmingUp: true, maxDelayMs, resolutionMs, windowMs, ...reported },
   };
   histogram.enable();
   const timer = setInterval(() => {
@@ -36,7 +40,7 @@ export function eventLoopAdapter(options: EventLoopAdapterOptions): HealthAdapte
     const sampleCount = histogram.count;
     const delayMs = sampleCount > 0 ? histogram.max / 1e6 : undefined;
     snapshot = {
-      status: delayMs !== undefined && delayMs <= maxDelayMs ? "ok" : "fail",
+      status: failed(!(delayMs !== undefined && delayMs <= maxDelayMs)) ? "fail" : "ok",
       metadata: {
         warmingUp: false,
         sampleCount,
@@ -44,6 +48,7 @@ export function eventLoopAdapter(options: EventLoopAdapterOptions): HealthAdapte
         maxDelayMs,
         resolutionMs,
         windowMs,
+        ...reported,
         observedWindowMs: now - started,
       },
     };

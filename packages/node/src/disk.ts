@@ -1,5 +1,5 @@
 import { statfs } from "node:fs/promises";
-import { positive, buildErrorResult } from "./shared.ts";
+import { positive, buildErrorResult, consecutiveFailures } from "./shared.ts";
 import type { HealthAdapter } from "./shared.ts";
 
 export interface DiskAdapterOptions {
@@ -13,6 +13,8 @@ export interface DiskAdapterOptions {
   minAvailableInodes?: number;
   /** Inclusive minimum free percentage of total inodes, from >0 through 100. */
   minAvailableInodePercent?: number;
+  /** Consecutive below-budget samples before failing (positive safe integer). Default: 1. */
+  failAfterConsecutive?: number;
 }
 
 function percent(value: number | undefined, name: string): void {
@@ -28,6 +30,7 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
     minAvailablePercent,
     minAvailableInodes,
     minAvailableInodePercent,
+    failAfterConsecutive,
   } = options;
   if (typeof path !== "string" || !path.trim() || path.includes("\0")) {
     throw new TypeError("path must be a nonempty filesystem path");
@@ -42,6 +45,7 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
   percent(minAvailablePercent, "minAvailablePercent");
   if (minAvailableInodes !== undefined) positive(minAvailableInodes, "minAvailableInodes", true);
   percent(minAvailableInodePercent, "minAvailableInodePercent");
+  const failed = consecutiveFailures(failAfterConsecutive);
   return {
     async check(context) {
       if (context?.signal.aborted) return buildErrorResult(context.signal.reason);
@@ -65,15 +69,14 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
         const availableInodePercent = checksInodes
           ? (Number(stats.ffree) * 100) / Number(stats.files)
           : 0;
+        const withinBudget =
+          (minAvailableBytes === undefined || availableBytes >= BigInt(minAvailableBytes)) &&
+          (minAvailablePercent === undefined || availablePercent >= minAvailablePercent) &&
+          (minAvailableInodes === undefined || stats.ffree >= BigInt(minAvailableInodes)) &&
+          (minAvailableInodePercent === undefined ||
+            availableInodePercent >= minAvailableInodePercent);
         return {
-          status:
-            (minAvailableBytes === undefined || availableBytes >= BigInt(minAvailableBytes)) &&
-            (minAvailablePercent === undefined || availablePercent >= minAvailablePercent) &&
-            (minAvailableInodes === undefined || stats.ffree >= BigInt(minAvailableInodes)) &&
-            (minAvailableInodePercent === undefined ||
-              availableInodePercent >= minAvailableInodePercent)
-              ? "ok"
-              : "fail",
+          status: failed(!withinBudget) ? "fail" : "ok",
           metadata: {
             // Decimal strings preserve exact byte counts even on very large filesystems.
             availableBytes: availableBytes.toString(),
@@ -90,6 +93,7 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
               : {}),
             ...(minAvailableInodes === undefined ? {} : { minAvailableInodes }),
             ...(minAvailableInodePercent === undefined ? {} : { minAvailableInodePercent }),
+            ...(failAfterConsecutive === undefined ? {} : { failAfterConsecutive }),
           },
         };
       } catch {

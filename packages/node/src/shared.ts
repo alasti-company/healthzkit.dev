@@ -8,3 +8,16 @@ export function positive(value: number, name: string, integer = false): void {
     );
   }
 }
+
+export function consecutiveFailures(
+  failAfterConsecutive: number | undefined,
+): (bad: boolean) => boolean {
+  if (failAfterConsecutive !== undefined)
+    positive(failAfterConsecutive, "failAfterConsecutive", true);
+  const limit = failAfterConsecutive ?? 1;
+  let streak = 0;
+  return (bad) => {
+    streak = bad ? Math.min(streak + 1, limit) : 0;
+    return streak >= limit;
+  };
+}

@@ -43,6 +43,53 @@ describe("memory", () => {
       expect(() => memoryAdapter({ maxBytes })).toThrow();
     },
   );
+  it("fails on a single sample over budget by default, with unchanged metadata", async () => {
+    rss.mockReturnValue(101);
+    expect(await memoryAdapter({ maxBytes: 100 }).check()).toEqual({
+      status: "fail",
+      metadata: { metric: "rss", usedBytes: 101, maxBytes: 100 },
+    });
+  });
+  it("fails on the Nth consecutive sample over budget and recovers on the next good one", async () => {
+    const adapter = memoryAdapter({ maxBytes: 100, failAfterConsecutive: 3 });
+    rss.mockReturnValue(101);
+    expect(await adapter.check()).toEqual({
+      status: "ok",
+      metadata: { metric: "rss", usedBytes: 101, maxBytes: 100, failAfterConsecutive: 3 },
+    });
+    expect((await adapter.check()).status).toBe("ok");
+    expect(await adapter.check()).toEqual({
+      status: "fail",
+      metadata: { metric: "rss", usedBytes: 101, maxBytes: 100, failAfterConsecutive: 3 },
+    });
+    expect((await adapter.check()).status).toBe("fail");
+    rss.mockReturnValue(100);
+    expect((await adapter.check()).status).toBe("ok");
+    rss.mockReturnValue(101);
+    expect((await adapter.check()).status).toBe("ok");
+    expect((await adapter.check()).status).toBe("ok");
+    expect((await adapter.check()).status).toBe("fail");
+  });
+  it("keeps a separate count per adapter", async () => {
+    const first = memoryAdapter({ maxBytes: 100, failAfterConsecutive: 2 });
+    const second = memoryAdapter({ maxBytes: 100, failAfterConsecutive: 2 });
+    rss.mockReturnValue(101);
+    expect((await first.check()).status).toBe("ok");
+    expect((await second.check()).status).toBe("ok");
+    expect((await first.check()).status).toBe("fail");
+    expect((await second.check()).status).toBe("fail");
+  });
+  it.each([0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid failAfterConsecutive %s like maxBytes",
+    (value) => {
+      expect(() => memoryAdapter({ maxBytes: value })).toThrow(
+        new RangeError("maxBytes must be a finite positive safe integer"),
+      );
+      expect(() => memoryAdapter({ maxBytes: 100, failAfterConsecutive: value })).toThrow(
+        new RangeError("failAfterConsecutive must be a finite positive safe integer"),
+      );
+    },
+  );
 });
 
 describe("disk", () => {
@@ -164,6 +211,67 @@ describe("disk", () => {
       },
     });
   });
+  it("fails on a single sample below budget by default, with unchanged metadata", async () => {
+    vi.mocked(statfs).mockResolvedValue({ ...stats, bavail: 9n });
+    expect(await diskAdapter({ path: ".", minAvailablePercent: 10 }).check()).toEqual({
+      status: "fail",
+      metadata: {
+        availableBytes: "36864",
+        totalBytes: "409600",
+        availablePercent: 9,
+        minAvailablePercent: 10,
+      },
+    });
+  });
+  it("fails on the Nth consecutive sample below budget and recovers on the next good one", async () => {
+    const adapter = diskAdapter({ path: ".", minAvailableInodes: 51, failAfterConsecutive: 2 });
+    vi.mocked(statfs).mockResolvedValue(stats);
+    expect(await adapter.check()).toEqual({
+      status: "ok",
+      metadata: {
+        availableBytes: "40960",
+        totalBytes: "409600",
+        availablePercent: 10,
+        availableInodes: "50",
+        totalInodes: "1000",
+        availableInodePercent: 5,
+        minAvailableInodes: 51,
+        failAfterConsecutive: 2,
+      },
+    });
+    expect((await adapter.check()).status).toBe("fail");
+    vi.mocked(statfs).mockResolvedValue({ ...stats, ffree: 51n });
+    expect((await adapter.check()).status).toBe("ok");
+    vi.mocked(statfs).mockResolvedValue(stats);
+    expect((await adapter.check()).status).toBe("ok");
+  });
+  it("fails unreadable capacity at once under the option without counting it", async () => {
+    const adapter = diskAdapter({ path: ".", minAvailableBytes: 40961, failAfterConsecutive: 2 });
+    vi.mocked(statfs).mockRejectedValue(new Error("EIO"));
+    expect((await adapter.check()).status).toBe("fail");
+    expect((await adapter.check({ signal: AbortSignal.abort() })).status).toBe("fail");
+    vi.mocked(statfs).mockResolvedValue(stats);
+    expect((await adapter.check()).status).toBe("ok");
+    vi.mocked(statfs).mockResolvedValue({ ...stats, blocks: 0n });
+    expect((await adapter.check()).status).toBe("fail");
+    vi.mocked(statfs).mockResolvedValue(stats);
+    expect((await adapter.check()).status).toBe("fail");
+  });
+  it.each([0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid failAfterConsecutive %s like the byte count",
+    (value) => {
+      expect(() =>
+        diskAdapter({ path: ".", minAvailableBytes: 1, failAfterConsecutive: value }),
+      ).toThrow(new RangeError("failAfterConsecutive must be a finite positive safe integer"));
+    },
+  );
+  it("does not accept failAfterConsecutive as a threshold", () => {
+    expect(() => diskAdapter({ path: ".", failAfterConsecutive: 2 })).toThrow(
+      new TypeError(
+        "Specify minAvailableBytes, minAvailablePercent, minAvailableInodes, or minAvailableInodePercent",
+      ),
+    );
+  });
   it("validates configuration eagerly", () => {
     for (const options of [
       { path: "", minAvailableBytes: 1 },
@@ -249,6 +357,80 @@ describe("event loop", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect((await adapter.check()).status).toBe("fail");
   });
+  it("fails on a single bad window by default, with unchanged metadata", async () => {
+    vi.useFakeTimers();
+    const histogram = { count: 5, max: 21e6, enable: vi.fn(), disable: vi.fn(), reset: vi.fn() };
+    vi.mocked(monitorEventLoopDelay).mockReturnValue(
+      histogram as unknown as ReturnType<typeof monitorEventLoopDelay>,
+    );
+    const adapter = eventLoopAdapter({ maxDelayMs: 20, windowMs: 100, resolutionMs: 10 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await adapter.check()).toEqual({
+      status: "fail",
+      metadata: {
+        warmingUp: false,
+        sampleCount: 5,
+        delayMs: 21,
+        maxDelayMs: 20,
+        resolutionMs: 10,
+        windowMs: 100,
+        observedWindowMs: 100,
+      },
+    });
+    await adapter.dispose?.();
+  });
+  it("fails on the Nth consecutive bad window and recovers on the next good window", async () => {
+    vi.useFakeTimers();
+    const histogram = { count: 5, max: 21e6, enable: vi.fn(), disable: vi.fn(), reset: vi.fn() };
+    vi.mocked(monitorEventLoopDelay).mockReturnValue(
+      histogram as unknown as ReturnType<typeof monitorEventLoopDelay>,
+    );
+    const adapter = eventLoopAdapter({
+      maxDelayMs: 20,
+      windowMs: 100,
+      resolutionMs: 10,
+      failAfterConsecutive: 3,
+    });
+    expect(await adapter.check()).toMatchObject({ status: "fail", metadata: { warmingUp: true } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await adapter.check()).toEqual({
+      status: "ok",
+      metadata: {
+        warmingUp: false,
+        sampleCount: 5,
+        delayMs: 21,
+        maxDelayMs: 20,
+        resolutionMs: 10,
+        windowMs: 100,
+        failAfterConsecutive: 3,
+        observedWindowMs: 100,
+      },
+    });
+    expect((await adapter.check()).status).toBe("ok");
+    expect((await adapter.check()).status).toBe("ok");
+    histogram.count = 0;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await adapter.check()).status).toBe("ok");
+    histogram.count = 5;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await adapter.check()).status).toBe("fail");
+    histogram.max = 20e6;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await adapter.check()).status).toBe("ok");
+    histogram.max = 21e6;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await adapter.check()).status).toBe("ok");
+    await adapter.dispose?.();
+  });
+  it.each([0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid failAfterConsecutive %s before creating a monitor",
+    (value) => {
+      expect(() => eventLoopAdapter({ maxDelayMs: 20, failAfterConsecutive: value })).toThrow(
+        new RangeError("failAfterConsecutive must be a finite positive safe integer"),
+      );
+      expect(monitorEventLoopDelay).not.toHaveBeenCalled();
+    },
+  );
   it("rejects invalid timer and threshold settings before creating a monitor", () => {
     for (const options of [
       { maxDelayMs: 0 },
