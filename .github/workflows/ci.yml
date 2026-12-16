@@ -40,7 +40,23 @@ jobs:
         uses: voidzero-dev/setup-vp@v1.21.2
         with:
           node-version: "22"
-          cache: true
+          run-install: false
+
+      # setup-vp's own cache key omits the Node version, so a store holding native
+      # addons built for one LTS line was restored on the other (HEALTH-40).
+      - name: Resolve dependency cache inputs
+        id: dependency-cache
+        run: |
+          echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
+          echo "node-major=$(node -p 'process.versions.node.split(".")[0]')" >> "$GITHUB_OUTPUT"
+
+      - name: Dependency cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.dependency-cache.outputs.path }}
+          key: vite-plus-${{ runner.os }}-${{ runner.arch }}-node${{ steps.dependency-cache.outputs.node-major }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            vite-plus-${{ runner.os }}-${{ runner.arch }}-node${{ steps.dependency-cache.outputs.node-major }}-pnpm-
       - name: Install dependencies
         run: vp install --frozen-lockfile
       - name: Build
@@ -71,7 +87,23 @@ jobs:
         uses: voidzero-dev/setup-vp@v1.21.2
         with:
           node-version: ${{ matrix.node }}
-          cache: true
+          run-install: false
+
+      # setup-vp's own cache key omits the Node version, so a store holding native
+      # addons built for one LTS line was restored on the other (HEALTH-40).
+      - name: Resolve dependency cache inputs
+        id: dependency-cache
+        run: |
+          echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
+          echo "node-major=$(node -p 'process.versions.node.split(".")[0]')" >> "$GITHUB_OUTPUT"
+
+      - name: Dependency cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.dependency-cache.outputs.path }}
+          key: vite-plus-${{ runner.os }}-${{ runner.arch }}-node${{ steps.dependency-cache.outputs.node-major }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            vite-plus-${{ runner.os }}-${{ runner.arch }}-node${{ steps.dependency-cache.outputs.node-major }}-pnpm-
 
       - name: Install dependencies
         run: vp install --frozen-lockfile
