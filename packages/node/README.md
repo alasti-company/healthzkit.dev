@@ -79,13 +79,15 @@ memoryAdapter({ maxBytes: configuredMaxBytes, useCgroupLimit: true });
 
 ## Disk capacity
 
-`diskAdapter({ path, minAvailableBytes?, minAvailablePercent? })`, also exported from `@healthzkit/node/disk`.
+`diskAdapter({ path, minAvailableBytes?, minAvailablePercent?, minAvailableInodes?, minAvailableInodePercent? })`, also exported from `@healthzkit/node/disk`.
 
-- `path` must name an existing file or directory on the target filesystem. Relative paths resolve against the working directory at check time. At least one threshold is required; both must pass if provided.
+- `path` must name an existing file or directory on the target filesystem. Relative paths resolve against the working directory at check time. At least one threshold is required; every threshold you provide must pass.
 - `minAvailableBytes`: positive safe integer, inclusive lower bound. `minAvailablePercent`: finite number greater than 0 through 100, inclusive lower bound.
+- `minAvailableInodes` and `minAvailableInodePercent` are an opt-in inode floor with the same rules: a positive safe integer count and a percentage greater than 0 through 100, both inclusive lower bounds. Omit both and the check uses blocks only, as before.
 - Uses `fs.promises.statfs` with BigInt: available bytes = `bavail * bsize` (blocks available to unprivileged users); total bytes = `blocks * bsize`; available percent = `bavail / blocks * 100`. Metadata byte counts are exact **decimal strings**, percentages are floating point.
-- Metadata: `availableBytes`, `totalBytes`, `availablePercent`, and configured thresholds. Paths and raw filesystem errors are omitted. Unknown/zero total capacity, invalid statistics, inaccessible paths, and unsupported filesystem/platform operations fail safely.
-- This measures filesystem capacity as reported by the OS. It does not prove writability, measure inode exhaustion, guarantee quotas, or reserve space. Containers, overlays, network filesystems and quotas can report capacity different from an application's effective allowance. Check the actual mounted data volume and verify behavior on your deployment platform.
+- With an inode threshold, free inodes = `ffree` and total inodes = `files` from the same `statfs` call; available inode percent = `ffree / files * 100`. These are the free inodes the filesystem reports, not a per-user allowance: inode quotas, overlay and union mounts, and filesystems that allocate inodes dynamically (such as btrfs, which can report zero total inodes) can disagree with what a write actually gets. Zero or invalid inode counts fail the check when an inode threshold is set and are ignored otherwise.
+- Metadata: `availableBytes`, `totalBytes`, `availablePercent`, and configured thresholds. With an inode threshold, also `availableInodes` and `totalInodes` (decimal strings) and `availableInodePercent`. Paths and raw filesystem errors are omitted. Unknown/zero total capacity, invalid statistics, inaccessible paths, and unsupported filesystem/platform operations fail safely.
+- This measures filesystem capacity as reported by the OS. It does not prove writability, measure inode exhaustion unless you set an inode threshold, guarantee quotas, or reserve space. No file is created to test writability, because a test write could fill the volume the check protects. Containers, overlays, network filesystems and quotas can report capacity different from an application's effective allowance. Check the actual mounted data volume and verify behavior on your deployment platform.
 - `statfs` is not cancellable; a core timeout does not stop pending filesystem I/O. No files are opened or written and no resources need disposal.
 
 See [Scheduling](https://healthzkit.dev/guide/scheduling) to cache filesystem reads. Public metadata can reveal resource budgets, so use output filtering.

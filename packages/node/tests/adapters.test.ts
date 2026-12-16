@@ -53,8 +53,8 @@ describe("disk", () => {
     bavail: 10n,
     bfree: 20n,
     type: 0n,
-    files: 0n,
-    ffree: 0n,
+    files: 1000n,
+    ffree: 50n,
   };
   it("uses unprivileged available blocks, combines bounds, omits paths", async () => {
     vi.mocked(statfs).mockResolvedValue(stats);
@@ -103,6 +103,67 @@ describe("disk", () => {
     expect((await adapter.check({ signal: AbortSignal.abort() })).status).toBe("fail");
     expect(statfs).not.toHaveBeenCalled();
   });
+  it("fails an inode budget miss while the byte budget passes, without writing", async () => {
+    vi.mocked(statfs).mockResolvedValue(stats);
+    const adapter = diskAdapter({
+      path: "/private/data",
+      minAvailableBytes: 4096,
+      minAvailableInodes: 51,
+    });
+    const result = await adapter.check();
+    expect(result).toEqual({
+      status: "fail",
+      metadata: {
+        availableBytes: "40960",
+        totalBytes: "409600",
+        availablePercent: 10,
+        minAvailableBytes: 4096,
+        availableInodes: "50",
+        totalInodes: "1000",
+        availableInodePercent: 5,
+        minAvailableInodes: 51,
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("/private/data");
+    expect(statfs).toHaveBeenCalledTimes(1);
+    expect(statfs).toHaveBeenCalledWith("/private/data", { bigint: true });
+    vi.mocked(statfs).mockResolvedValue({ ...stats, ffree: 51n });
+    expect((await adapter.check()).status).toBe("ok");
+  });
+  it("uses an inclusive inode percentage and can check inodes alone", async () => {
+    vi.mocked(statfs).mockResolvedValue(stats);
+    const adapter = diskAdapter({ path: ".", minAvailableInodePercent: 5 });
+    expect(await adapter.check()).toMatchObject({
+      status: "ok",
+      metadata: { availableInodePercent: 5, minAvailableInodePercent: 5 },
+    });
+    vi.mocked(statfs).mockResolvedValue({ ...stats, ffree: 49n });
+    expect((await adapter.check()).status).toBe("fail");
+    vi.mocked(statfs).mockResolvedValue({ ...stats, ffree: 2n ** 60n + 1n, files: 2n ** 61n });
+    expect((await adapter.check()).metadata?.availableInodes).toBe((2n ** 60n + 1n).toString());
+  });
+  it("fails safely on unknown inode counts only when an inode budget is set", async () => {
+    vi.mocked(statfs).mockResolvedValue({ ...stats, files: 0n, ffree: 0n });
+    const result = await diskAdapter({ path: "/secret-path", minAvailableInodes: 1 }).check();
+    expect(result.status).toBe("fail");
+    expect(String(result.error)).not.toContain("secret-path");
+    vi.mocked(statfs).mockResolvedValue({ ...stats, ffree: 1001n });
+    expect((await diskAdapter({ path: ".", minAvailableInodePercent: 1 }).check()).status).toBe(
+      "fail",
+    );
+  });
+  it("keeps byte-only checks unchanged when inode counts are unknown", async () => {
+    vi.mocked(statfs).mockResolvedValue({ ...stats, files: 0n, ffree: 0n });
+    expect(await diskAdapter({ path: ".", minAvailableBytes: 40960 }).check()).toEqual({
+      status: "ok",
+      metadata: {
+        availableBytes: "40960",
+        totalBytes: "409600",
+        availablePercent: 10,
+        minAvailableBytes: 40960,
+      },
+    });
+  });
   it("validates configuration eagerly", () => {
     for (const options of [
       { path: "", minAvailableBytes: 1 },
@@ -113,6 +174,44 @@ describe("disk", () => {
     ]) {
       expect(() => diskAdapter(options)).toThrow();
     }
+  });
+  it.each([0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid inode count %s like the byte count",
+    (value) => {
+      expect(() => diskAdapter({ path: ".", minAvailableBytes: value })).toThrow(
+        new RangeError("minAvailableBytes must be a finite positive safe integer"),
+      );
+      expect(() => diskAdapter({ path: ".", minAvailableInodes: value })).toThrow(
+        new RangeError("minAvailableInodes must be a finite positive safe integer"),
+      );
+    },
+  );
+  it.each([0, -1, NaN, Infinity])(
+    "rejects invalid inode percentage %s like the byte percentage",
+    (value) => {
+      expect(() => diskAdapter({ path: ".", minAvailablePercent: value })).toThrow(
+        new RangeError("minAvailablePercent must be a finite positive number"),
+      );
+      expect(() => diskAdapter({ path: ".", minAvailableInodePercent: value })).toThrow(
+        new RangeError("minAvailableInodePercent must be a finite positive number"),
+      );
+    },
+  );
+  it("rejects inode percentages above 100 and a check without any threshold", () => {
+    expect(() => diskAdapter({ path: ".", minAvailablePercent: 100.5 })).toThrow(
+      new RangeError("minAvailablePercent must be <= 100"),
+    );
+    expect(() => diskAdapter({ path: ".", minAvailableInodePercent: 100.5 })).toThrow(
+      new RangeError("minAvailableInodePercent must be <= 100"),
+    );
+    expect(() => diskAdapter({ path: "." })).toThrow(TypeError);
+    expect(() =>
+      diskAdapter({
+        path: ".",
+        minAvailableInodes: undefined,
+        minAvailableInodePercent: undefined,
+      }),
+    ).toThrow(TypeError);
   });
 });
 

@@ -9,21 +9,39 @@ export interface DiskAdapterOptions {
   minAvailableBytes?: number;
   /** Inclusive minimum available percentage of total blocks, from >0 through 100. */
   minAvailablePercent?: number;
+  /** Inclusive minimum free inodes reported by the filesystem (safe integer). */
+  minAvailableInodes?: number;
+  /** Inclusive minimum free percentage of total inodes, from >0 through 100. */
+  minAvailableInodePercent?: number;
+}
+
+function percent(value: number | undefined, name: string): void {
+  if (value === undefined) return;
+  positive(value, name);
+  if (value > 100) throw new RangeError(`${name} must be <= 100`);
 }
 
 export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
-  const { path, minAvailableBytes, minAvailablePercent } = options;
+  const {
+    path,
+    minAvailableBytes,
+    minAvailablePercent,
+    minAvailableInodes,
+    minAvailableInodePercent,
+  } = options;
   if (typeof path !== "string" || !path.trim() || path.includes("\0")) {
     throw new TypeError("path must be a nonempty filesystem path");
   }
-  if (minAvailableBytes === undefined && minAvailablePercent === undefined) {
-    throw new TypeError("Specify minAvailableBytes or minAvailablePercent");
+  const checksInodes = minAvailableInodes !== undefined || minAvailableInodePercent !== undefined;
+  if (minAvailableBytes === undefined && minAvailablePercent === undefined && !checksInodes) {
+    throw new TypeError(
+      "Specify minAvailableBytes, minAvailablePercent, minAvailableInodes, or minAvailableInodePercent",
+    );
   }
   if (minAvailableBytes !== undefined) positive(minAvailableBytes, "minAvailableBytes", true);
-  if (minAvailablePercent !== undefined) {
-    positive(minAvailablePercent, "minAvailablePercent");
-    if (minAvailablePercent > 100) throw new RangeError("minAvailablePercent must be <= 100");
-  }
+  percent(minAvailablePercent, "minAvailablePercent");
+  if (minAvailableInodes !== undefined) positive(minAvailableInodes, "minAvailableInodes", true);
+  percent(minAvailableInodePercent, "minAvailableInodePercent");
   return {
     async check(context) {
       if (context?.signal.aborted) return buildErrorResult(context.signal.reason);
@@ -38,13 +56,22 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
         ) {
           return buildErrorResult(new Error("Filesystem capacity is unavailable or invalid"));
         }
+        if (checksInodes && (stats.files <= 0n || stats.ffree < 0n || stats.ffree > stats.files)) {
+          return buildErrorResult(new Error("Filesystem inode counts are unavailable or invalid"));
+        }
         const availableBytes = stats.bavail * stats.bsize;
         const totalBytes = stats.blocks * stats.bsize;
         const availablePercent = (Number(stats.bavail) * 100) / Number(stats.blocks);
+        const availableInodePercent = checksInodes
+          ? (Number(stats.ffree) * 100) / Number(stats.files)
+          : 0;
         return {
           status:
             (minAvailableBytes === undefined || availableBytes >= BigInt(minAvailableBytes)) &&
-            (minAvailablePercent === undefined || availablePercent >= minAvailablePercent)
+            (minAvailablePercent === undefined || availablePercent >= minAvailablePercent) &&
+            (minAvailableInodes === undefined || stats.ffree >= BigInt(minAvailableInodes)) &&
+            (minAvailableInodePercent === undefined ||
+              availableInodePercent >= minAvailableInodePercent)
               ? "ok"
               : "fail",
           metadata: {
@@ -54,6 +81,15 @@ export function diskAdapter(options: DiskAdapterOptions): HealthAdapter {
             availablePercent,
             ...(minAvailableBytes === undefined ? {} : { minAvailableBytes }),
             ...(minAvailablePercent === undefined ? {} : { minAvailablePercent }),
+            ...(checksInodes
+              ? {
+                  availableInodes: stats.ffree.toString(),
+                  totalInodes: stats.files.toString(),
+                  availableInodePercent,
+                }
+              : {}),
+            ...(minAvailableInodes === undefined ? {} : { minAvailableInodes }),
+            ...(minAvailableInodePercent === undefined ? {} : { minAvailableInodePercent }),
           },
         };
       } catch {
