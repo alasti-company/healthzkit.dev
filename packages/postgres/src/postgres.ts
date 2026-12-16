@@ -59,9 +59,14 @@ export function postgresJsAdapter(options: PostgresJsAdapterOptions): HealthAdap
             "signal" in query &&
             typeof query.signal === "function"
           ) {
-            query.signal(signal);
+            try {
+              await query.signal(signal);
+            } catch (error) {
+              return buildErrorResult(signal.aborted ? signal.reason : error);
+            }
+          } else {
+            await query;
           }
-          await query;
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata

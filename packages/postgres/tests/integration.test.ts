@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createConnection, createServer, type Socket } from "node:net";
 import { Pool } from "pg";
 import postgres from "postgres";
 import { describe, expect, it } from "vite-plus/test";
@@ -185,6 +187,7 @@ describe.skipIf(!integration)("postgres.js real-service integration", () => {
       for (let index = 0; index < 10; index++) {
         expect((await adapter.check()).status).toBe("ok");
       }
+      expect((await adapter.check({ signal: AbortSignal.abort() })).status).toBe("ok");
       const failing = postgresJsAdapter({
         client: sql,
         query: "SELECT healthzkit_missing_column",
@@ -198,6 +201,90 @@ describe.skipIf(!integration)("postgres.js real-service integration", () => {
     } finally {
       await kit.close();
       await sql.end({ timeout: 1 });
+    }
+  }, 15_000);
+
+  it("reports the abort reason during cold startup and recovers on the same owned pool", async () => {
+    const target = new URL(serviceUrl("POSTGRES"));
+    const sockets = new Set<Socket>();
+    const upstreamHost = target.hostname;
+    const upstreamPort = Number(target.port || "5432");
+    let openGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let startupReceived = false;
+    let released = false;
+    function release() {
+      released = true;
+      openGate();
+    }
+    const proxy = createServer((client) => {
+      sockets.add(client);
+      client.once("close", () => sockets.delete(client));
+      client.on("error", () => client.destroy());
+      function forward(startup?: Buffer) {
+        if (client.destroyed) return;
+        const upstream = createConnection({
+          host: upstreamHost,
+          port: upstreamPort,
+        });
+        sockets.add(upstream);
+        upstream.on("error", () => client.destroy());
+        upstream.once("close", () => {
+          sockets.delete(upstream);
+          client.destroy();
+        });
+        client.once("close", () => upstream.destroy());
+        if (startup) upstream.write(startup);
+        client.pipe(upstream).pipe(client);
+      }
+      if (released) {
+        forward();
+      } else {
+        // Hold the first handshake before forwarding anything to PostgreSQL.
+        client.once("data", (startup: Buffer) => {
+          client.pause();
+          startupReceived = true;
+          void gate.then(() => forward(startup));
+        });
+      }
+    });
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const address = proxy.address();
+    if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+    target.hostname = "127.0.0.1";
+    target.port = String(address.port);
+    target.searchParams.set("sslmode", "disable");
+    target.searchParams.set("connect_timeout", "5");
+    const adapter = postgresJsAdapter({ connectionString: target.toString() });
+    const controller = new AbortController();
+    const reason = new Error("readiness check deadline");
+    try {
+      let finished = false;
+      const first = adapter.check({ signal: controller.signal }).then((result) => {
+        finished = true;
+        return result;
+      });
+      await waitFor(() => startupReceived, 2_000);
+      controller.abort(reason);
+      await waitFor(() => finished, 2_000);
+      const result = await first;
+      expect(result.status).toBe("fail");
+      expect(result.error).toBe(reason);
+
+      release();
+      const recovered = await adapter.check();
+      expect(recovered.status, String(recovered.error)).toBe("ok");
+    } finally {
+      release();
+      try {
+        await adapter.dispose?.();
+      } finally {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      }
     }
   }, 15_000);
 

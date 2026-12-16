@@ -7,8 +7,8 @@ afterEach(() => {
 });
 
 describe("postgresJsAdapter disposal", () => {
-  function fixture(unsafe = vi.fn().mockResolvedValue([])) {
-    const client = { unsafe };
+  function fixture() {
+    const client = { unsafe: vi.fn().mockResolvedValue([]) };
     const cleanup = vi.fn().mockResolvedValue(undefined);
     const resource = { ...client, end: cleanup };
     const construct = vi.fn(function () {
@@ -41,20 +41,6 @@ describe("postgresJsAdapter disposal", () => {
     expect(cleanup).not.toHaveBeenCalled();
   });
 
-  test("forwards the check signal to a supported query on an owned client", async () => {
-    const signal = new AbortController().signal;
-    const attachSignal = vi.fn();
-    const query = Object.assign(Promise.resolve([]), { signal: attachSignal });
-    fixture(vi.fn().mockReturnValue(query));
-    const adapter = postgresJsAdapter({ connectionString: "postgres://localhost/db" });
-    try {
-      expect((await adapter.check({ signal })).status).toBe("ok");
-      expect(attachSignal).toHaveBeenCalledExactlyOnceWith(signal);
-    } finally {
-      await adapter.dispose!();
-    }
-  });
-
   test("uses the normal query path on an owned client without signal support", async () => {
     const signal = new AbortController().signal;
     const { resource } = fixture();
@@ -65,16 +51,6 @@ describe("postgresJsAdapter disposal", () => {
     } finally {
       await adapter.dispose!();
     }
-  });
-
-  test("does not attach cancellation to a supplied client's query", async () => {
-    const signal = new AbortController().signal;
-    const attachSignal = vi.fn();
-    const query = Object.assign(Promise.resolve([]), { signal: attachSignal });
-    const { resource } = fixture(vi.fn().mockReturnValue(query));
-    const adapter = postgresJsAdapter({ client: resource } as never);
-    expect((await adapter.check({ signal })).status).toBe("ok");
-    expect(attachSignal).not.toHaveBeenCalled();
   });
 
   test("does not initialize an unused resource during disposal", async () => {
