@@ -2,7 +2,13 @@ import type {
   ServiceBusAdministrationClient,
   ServiceBusAdministrationClientOptions,
 } from "@azure/service-bus";
-import { buildErrorResult, buildResult, type HealthAdapter } from "@healthzkit/shared";
+import type { Agent } from "node:http";
+import {
+  buildErrorResult,
+  buildResult,
+  withDisposal,
+  type HealthAdapter,
+} from "@healthzkit/shared";
 
 interface BaseOptions {
   queueName: string;
@@ -52,17 +58,35 @@ export function azureServiceBusAdapter(options: AzureServiceBusAdapterOptions): 
     }
   }
 
+  const ownedAgents: Agent[] = [];
   let clientPromise: Promise<ServiceBusAdministrationClient> | undefined;
   function getClient(): Promise<ServiceBusAdministrationClient> {
     if (options.client) return Promise.resolve(options.client);
-    clientPromise ??= import("@azure/service-bus")
-      .then(
-        ({ ServiceBusAdministrationClient }) =>
-          new ServiceBusAdministrationClient(options.connectionString, {
-            ...options.clientOptions,
-            retryOptions: { maxRetries: 0, ...options.clientOptions?.retryOptions },
-          }),
-      )
+    clientPromise ??= Promise.all([
+      import("@azure/service-bus"),
+      import("node:http"),
+      import("node:https"),
+    ])
+      .then(([{ ServiceBusAdministrationClient }, http, https]) => {
+        const client = new ServiceBusAdministrationClient(options.connectionString, {
+          ...options.clientOptions,
+          retryOptions: { maxRetries: 0, ...options.clientOptions?.retryOptions },
+        });
+        const httpAgent = new http.Agent({ keepAlive: true });
+        const httpsAgent = new https.Agent({
+          keepAlive: true,
+          ...options.clientOptions?.tlsOptions,
+        });
+        ownedAgents.push(httpAgent, httpsAgent);
+        client.pipeline.addPolicy({
+          name: "healthzkitOwnedAgent",
+          sendRequest(request, next) {
+            request.agent ??= new URL(request.url).protocol === "https:" ? httpsAgent : httpAgent;
+            return next(request);
+          },
+        });
+        return client;
+      })
       .catch((error: unknown) => {
         clientPromise = undefined;
         throw error;
@@ -70,7 +94,7 @@ export function azureServiceBusAdapter(options: AzureServiceBusAdapterOptions): 
     return clientPromise;
   }
 
-  return {
+  const adapter: HealthAdapter = {
     async check(context) {
       const controller = new AbortController();
       const signal = context
@@ -104,10 +128,14 @@ export function azureServiceBusAdapter(options: AzureServiceBusAdapterOptions): 
           result.status = "degraded";
         return result;
       } catch (error) {
-        return buildErrorResult(error);
+        return buildErrorResult(signal.aborted ? signal.reason : error);
       } finally {
         clearTimeout(timer);
       }
     },
   };
+  if (options.client) return adapter;
+  return withDisposal(adapter, () => {
+    for (const agent of ownedAgents) agent.destroy();
+  });
 }

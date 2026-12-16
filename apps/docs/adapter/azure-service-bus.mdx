@@ -53,7 +53,7 @@ Both `@healthzkit/azure-service-bus` and `@healthzkit/azure-service-bus/azure-se
 | `maxActiveMessageCount`     | Optional non-negative safe integer; counts above this limit return `degraded`.                                                                   |
 | `maxDeadLetterMessageCount` | Optional non-negative safe integer; counts above this limit return `degraded`.                                                                   |
 
-Each check calls `getQueueRuntimeProperties(queueName, { abortSignal })`. Successful results contain `latencyMs`, `activeMessageCount`, `deadLetterMessageCount`, `totalMessageCount`, and `scheduledMessageCount` in metadata. Counts are service snapshots, not a delivery guarantee. No thresholds apply by default; equality stays `ok`. SDK, authorization, missing-queue, and cancellation errors return `fail` with the caught error. Filter errors and metadata in public responses as shown above. An overall `degraded` rollup returns HTTP 200 by default; a failed check can instead make the overall result fail. Configure the check's `onDegraded` if needed.
+Each check calls `getQueueRuntimeProperties(queueName, { abortSignal })`. Successful results contain `latencyMs`, `activeMessageCount`, `deadLetterMessageCount`, `totalMessageCount`, and `scheduledMessageCount` in metadata. Counts are service snapshots, not a delivery guarantee. No thresholds apply by default; equality stays `ok`. SDK, authorization, and missing-queue errors return `fail` with the caught error. A cancelled check returns `fail` with the check signal's reason (or the `operationTimeoutMs` deadline error), not the SDK's `AbortError`. Filter errors and metadata in public responses as shown above. An overall `degraded` rollup returns HTTP 200 by default; a failed check can instead make the overall result fail. Configure the check's `onDegraded` if needed.
 
 ## Supplied clients and identity
 
@@ -67,7 +67,9 @@ const client = new ServiceBusAdministrationClient(process.env.SERVICE_BUS_CONNEC
 const adapter = azureServiceBusAdapter({ client, queueName: "orders" });
 ```
 
-For Microsoft Entra ID, construct a client with your namespace and credential using the SDK's credential constructor, then supply it through `client`. Install your chosen credential package separately (for example `@azure/identity`). Supplied clients, credentials, HTTP clients, and agents remain application-owned. The administration client has no SDK `close()`/`dispose()` API. This adapter creates no AMQP links and exposes no disposal hook; the same applies to its owned administration client. Clean up any custom transport resources in your application.
+For Microsoft Entra ID, construct a client with your namespace and credential using the SDK's credential constructor, then supply it through `client`. Install your chosen credential package separately (for example `@azure/identity`). Supplied clients, credentials, HTTP clients, and agents remain application-owned. A supplied `client` gets no disposal hook; `kit.close()` leaves it and its connections untouched.
+
+The administration client has no SDK `close()`/`dispose()` API, and by default it sends through the Azure SDK's process-wide cached HTTP client, which other Azure clients share. When the adapter constructs the client from `connectionString`, it gives that client its own keep-alive `http`/`https` agents (using any `clientOptions.tlsOptions`), and `kit.close()` destroys them once in-flight checks settle. Later checks return `fail` with `Adapter is disposed`. The adapter creates no AMQP links. An agent from `clientOptions.agent`, or a proxy agent from `clientOptions.proxyOptions` or `HTTPS_PROXY`/`HTTP_PROXY`, takes precedence over the adapter's agents. Those connections stay owned by your application or the SDK, and `kit.close()` does not close them.
 
 The SDK is an optional peer (`^7.10.0`); install it to construct or supply a real client. It is imported lazily for owned construction.
 

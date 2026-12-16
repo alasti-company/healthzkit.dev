@@ -14,7 +14,11 @@ function mockClient() {
   );
   const close = vi.fn();
   return {
-    client: { getQueueRuntimeProperties, close } as unknown as ServiceBusAdministrationClient,
+    client: {
+      getQueueRuntimeProperties,
+      close,
+      pipeline: { addPolicy: vi.fn() },
+    } as unknown as ServiceBusAdministrationClient,
     getQueueRuntimeProperties,
     close,
   };
