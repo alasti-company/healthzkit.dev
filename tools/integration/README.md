@@ -99,7 +99,15 @@ These drivers stay mock-tested:
 - Upstash Redis is an HTTPS API. The Redis service speaks the Redis protocol and does not cover it.
 - Azure Service Bus uses the Azure SDK. The RabbitMQ broker does not cover it.
 - `mysql` 2 cannot authenticate to MySQL 8.4 with its default authentication plugin.
-- `node-rdkafka` needs a native librdkafka build in this job.
+- `node-rdkafka` 3.6.1 (bundled librdkafka 2.12.0) no longer fails the ownership cases. The
+  adapter loads `Producer` in plain Node ESM, bounds an owned connect and metadata request at
+  5 s and settles them on the check signal, and `kit.close()` resolves for a producer that never
+  connected. Against the Kafka 3.9.1 service, run by hand, owned probes pass, owned close drops the
+  broker connection with no reconnect, a refused port fails in about 5 s, and a supplied producer
+  survives `kit.close()`. The packed consumer smoke covers the ESM load and refused port on every
+  CI run. Joining the existing Kafka service is a follow-up. It needs this job to load a
+  node-rdkafka build for its own Node version: the dependency cache key omits the Node version, so
+  a binary compiled by another CI leg can be restored here.
 - `@valkey/valkey-glide` 2 loads from a prebuilt binary, and the Valkey service is up, but `GlideClient.close()` does not drop the server connection or stop a refused connect from retrying. It stays mock-tested.
 
 Cockroach, Drizzle, Prisma, SQLite, HTTP, Node, and PaaS adapters are not backed by a

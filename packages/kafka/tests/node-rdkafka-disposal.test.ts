@@ -125,4 +125,91 @@ describe("nodeRdKafkaAdapter disposal", () => {
     expect(connect).toHaveBeenCalledWith({}, expect.any(Function));
     expect(getMetadata).toHaveBeenCalledWith({}, expect.any(Function));
   });
+
+  test("settles an owned check on abort and disconnects a connect that finishes later", async () => {
+    let connected = false;
+    let finishConnect!: (error?: Error) => void;
+    const connect = vi.fn((_options: unknown, done: (error?: Error) => void) => {
+      finishConnect = (error) => {
+        connected = !error;
+        done(error);
+      };
+    });
+    const disconnect = vi.fn((done: (error: null) => void) => {
+      connected = false;
+      done(null);
+    });
+    const resource = { isConnected: () => connected, connect, getMetadata: vi.fn(), disconnect };
+    const Producer = vi.fn(function () {
+      return resource;
+    });
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
+    const adapter = nodeRdKafkaAdapter({ config: { "metadata.broker.list": "127.0.0.1:1" } });
+    const controller = new AbortController();
+    const reason = new Error("Check timed out");
+
+    const checking = adapter.check({ signal: controller.signal });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    controller.abort(reason);
+    expect(await checking).toEqual({ status: "fail", error: reason });
+
+    let disposed = false;
+    const disposing = Promise.resolve(adapter.dispose!()).then(() => {
+      disposed = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(disposed).toBe(false);
+    finishConnect();
+    await disposing;
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(resource.getMetadata).not.toHaveBeenCalled();
+  });
+
+  test("does not construct an owned producer for an already aborted check", async () => {
+    const { construct } = fixture();
+    const controller = new AbortController();
+    controller.abort(new Error("closing"));
+    const adapter = nodeRdKafkaAdapter({ config: { "metadata.broker.list": "localhost:9092" } });
+    expect(await adapter.check({ signal: controller.signal })).toMatchObject({
+      status: "fail",
+      error: new Error("closing"),
+    });
+    expect(construct).not.toHaveBeenCalled();
+  });
+
+  test("leaves a supplied client's check unaffected by the signal", async () => {
+    const { resource } = fixture();
+    const controller = new AbortController();
+    controller.abort(new Error("closing"));
+    const adapter = nodeRdKafkaAdapter({ client: resource } as never);
+    expect((await adapter.check({ signal: controller.signal })).status).toBe("ok");
+  });
+
+  test("settles an owned metadata request on abort and disconnects only after it ends", async () => {
+    let finishMetadata!: () => void;
+    const getMetadata = vi.fn((_options: unknown, done: (error: undefined) => void) => {
+      finishMetadata = () => done(undefined);
+    });
+    const disconnect = vi.fn((done: (error: null) => void) => done(null));
+    const resource = { isConnected: () => true, connect: vi.fn(), getMetadata, disconnect };
+    const Producer = vi.fn(function () {
+      return resource;
+    });
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
+    const adapter = nodeRdKafkaAdapter({ config: { "metadata.broker.list": "localhost:9092" } });
+    const controller = new AbortController();
+    const reason = new Error("Check timed out");
+
+    const checking = adapter.check({ signal: controller.signal });
+    await vi.waitFor(() => expect(getMetadata).toHaveBeenCalledOnce());
+    controller.abort(reason);
+    expect(await checking).toEqual({ status: "fail", error: reason });
+
+    const disposing = Promise.resolve(adapter.dispose!());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(disconnect).not.toHaveBeenCalled();
+    finishMetadata();
+    await disposing;
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
 });

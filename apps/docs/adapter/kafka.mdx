@@ -81,7 +81,7 @@ Each check fetches broker metadata via **`getMetadata()`** when the client is al
 
 ### Config
 
-The adapter lazily imports `node-rdkafka`, constructs **`new Producer(config)`** once, and reuses it across checks. Its connect and metadata requests use a 5000 ms `timeout`, because node-rdkafka otherwise waits 30 s and does not apply librdkafka socket settings to that wait. `kit.close()` disconnects the producer when it is connected and skips one that never connected.
+The adapter lazily imports `node-rdkafka`, constructs **`new Producer(config)`** once, and reuses it across checks. Its connect and metadata requests use a 5000 ms `timeout`, because node-rdkafka otherwise waits 30 s and does not apply librdkafka socket settings to that wait. A check returns as soon as its signal aborts; the request it leaves running ends within that bound. `kit.close()` waits for that request, then disconnects the producer when it is connected and skips one that never connected.
 
 ```ts
 import { nodeRdKafkaAdapter } from "@healthzkit/kafka";
