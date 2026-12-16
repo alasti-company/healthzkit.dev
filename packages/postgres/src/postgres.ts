@@ -50,7 +50,18 @@ export function postgresJsAdapter(options: PostgresJsAdapterOptions): HealthAdap
           const sql = await getSql();
           const start = Date.now();
 
-          await sql.unsafe(options.query ?? DEFAULT_QUERY);
+          const query = sql.unsafe(options.query ?? DEFAULT_QUERY);
+          const signal = context?.signal;
+          // Only postgres.js 4.x exposes per-query signals. Leave shared clients alone.
+          if (
+            sql === internalSql &&
+            signal &&
+            "signal" in query &&
+            typeof query.signal === "function"
+          ) {
+            query.signal(signal);
+          }
+          await query;
           const latencyMs = Date.now() - start;
 
           const metadataResult = options.metadata
