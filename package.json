@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
+    "@types/node": "catalog:",
     "node-gyp": "catalog:",
     "vite-plus": "catalog:"
   },
