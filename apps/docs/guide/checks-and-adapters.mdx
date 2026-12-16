@@ -134,7 +134,7 @@ control normal check frequency; it does not replace driver timeouts.
 
 ## Official adapters
 
-This monorepo publishes optional packages for runtime resources and common infrastructure. **Queues**, **databases**, **storage**, **search**, and **HTTP endpoints** return a `HealthAdapter`. The platform package serves one PaaS health URL from an existing HealthKit. For anything else, use a custom `adapter.check()` implementation.
+This monorepo publishes optional packages for runtime resources and common infrastructure. **Queues**, **databases**, **storage**, **search**, and **HTTP endpoints** return a `HealthAdapter`. The platform package serves one PaaS health URL from an existing HealthKit. For anything else, see [Dependencies without an official adapter](#dependencies-without-an-official-adapter).
 
 ### Runtime
 
@@ -178,6 +178,122 @@ This monorepo publishes optional packages for runtime resources and common infra
 ### HTTP
 
 - [HTTP endpoints](/adapter/http) — `@healthzkit/http`
+
+## Dependencies without an official adapter
+
+Some common dependencies have no `@healthzkit/*` package. Check them with `@healthzkit/http`, an adapter you already use, or a short custom adapter. Each check below runs one read that proves the dependency is reachable and never writes.
+
+### OpenSearch and ClickHouse over HTTP
+
+Both serve their health reads over HTTP, so [`@healthzkit/http`](/adapter/http) checks them without a driver:
+
+```ts
+import { createHealthKit } from "healthzkit";
+import { httpAdapter } from "@healthzkit/http";
+
+const kit = createHealthKit({
+  checks: [
+    {
+      name: "search",
+      type: ["readiness"],
+      timeout: 3_000,
+      schedule: { intervalMs: 30_000 },
+      adapter: httpAdapter({
+        url: `${process.env.OPENSEARCH_URL}/_cluster/health?wait_for_status=yellow&timeout=1s`,
+        expectedStatusCodes: [200],
+        timeout: 2_000,
+      }),
+    },
+    {
+      name: "analytics",
+      type: ["readiness"],
+      timeout: 3_000,
+      schedule: { intervalMs: 30_000 },
+      adapter: httpAdapter({
+        url: `${process.env.CLICKHOUSE_URL}/?query=SELECT%201`,
+        headers: {
+          "X-ClickHouse-User": process.env.CLICKHOUSE_USER!,
+          "X-ClickHouse-Key": process.env.CLICKHOUSE_PASSWORD!,
+        },
+        expectedStatusCodes: [200],
+        timeout: 2_000,
+      }),
+    },
+  ],
+});
+```
+
+- **OpenSearch**: `_cluster/health` with `wait_for_status=yellow` returns **408** when the cluster does not reach yellow within `timeout`, so a red cluster fails the check. Keep that wait shorter than the adapter `timeout`. Use `wait_for_status=green` if replicas must be allocated. Pass credentials in `headers` if your cluster requires authentication.
+- **ClickHouse**: `SELECT 1` over GET proves the server is up and the user can log in. ClickHouse runs GET queries read-only. Wrong credentials return **401** or **403** and fail the check. `/ping` needs no credentials and proves only that the server answers.
+
+### SQL Server
+
+If your application uses Prisma, pass its `PrismaClient` to [`@healthzkit/prisma`](/adapter/prisma). The default `SELECT 1` is valid T-SQL.
+
+With the [`mssql`](https://github.com/tediousjs/node-mssql) driver, write a small adapter around your application's pool:
+
+```ts
+import sql from "mssql";
+import { createHealthKit, type HealthAdapter } from "healthzkit";
+
+const pool = new sql.ConnectionPool({
+  server: process.env.SQLSERVER_HOST!,
+  user: process.env.SQLSERVER_USER!,
+  password: process.env.SQLSERVER_PASSWORD!,
+  database: process.env.SQLSERVER_DATABASE!,
+  connectionTimeout: 2_000,
+  requestTimeout: 2_000,
+  pool: { max: 10, acquireTimeoutMillis: 2_000 },
+});
+await pool.connect();
+
+function sqlServerAdapter(pool: sql.ConnectionPool): HealthAdapter {
+  return {
+    async check(context) {
+      const request = pool.request();
+      const cancel = () => request.cancel();
+      context?.signal.addEventListener("abort", cancel, { once: true });
+      try {
+        await request.query("SELECT 1");
+        return { status: "ok" };
+      } finally {
+        context?.signal.removeEventListener("abort", cancel);
+      }
+    },
+  };
+}
+
+const kit = createHealthKit({
+  checks: [
+    {
+      name: "sqlserver",
+      type: ["readiness"],
+      timeout: 3_000,
+      schedule: { intervalMs: 30_000 },
+      adapter: sqlServerAdapter(pool),
+    },
+  ],
+});
+```
+
+The pool belongs to your application. The adapter borrows a connection for each check and never closes the pool. On shutdown, close the kit first, then the pool:
+
+```ts
+await kit.close();
+await pool.close();
+```
+
+Bound the driver below the check `timeout`:
+
+- `connectionTimeout` bounds a new connection.
+- `requestTimeout` bounds each query.
+- `pool.acquireTimeoutMillis` and a finite `pool.max` bound waiting for a pooled connection.
+
+`request.cancel()` cancels only that request on its borrowed connection. Other queries on the pool keep running, and the connection returns to the pool. Import `mssql` as a default import: it is a CommonJS package, and plain Node.js ESM does not resolve its named exports.
+
+### Request an official adapter
+
+To ask for a package, [open an issue](https://github.com/alasti-company/healthzkit.dev/issues) naming the driver and its version. Include the read that proves the dependency is reachable.
 
 ## Adapter cleanup
 
