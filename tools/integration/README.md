@@ -111,25 +111,15 @@ what would have to change before it joins this suite.
   release authenticates with `caching_sha2_password`, which would let it run against the
   existing service. Also revisit if MySQL 8.4 with `mysql_native_password` re-enabled becomes a
   documented target for the adapter.
-- `node-rdkafka` 3.6.1 (bundled librdkafka 2.12.0) is no longer held back by its build.
-  `allowBuilds` in `pnpm-workspace.yaml` lets `vp install` compile it with `node-gyp`, so every
-  CI job already builds it on a dependency-cache miss and restores it on a hit. No prebuilt
-  binary is published. A cold rebuild took about 41 s on an 18-core Apple Silicon machine; it
-  has not been timed on the CI runner. It stays out because the adapter fails ownership cases
-  against Kafka 3.9.1:
-  - The adapter-owned `config` form fails every check in plain Node ESM with
-    `e is not a constructor`. `await import("node-rdkafka")` exposes only `Consumer` and
-    `default` as names, so `Producer` is undefined. Vitest's module interop hides this.
-  - Under Vitest, owned probes, owned close, and a supplied producer that survives
-    `kit.close()` pass. An owned producer pointed at a refused port takes 30 s per check,
-    because `connect({})` falls back to node-rdkafka's 30-second default and ignores
-    `socket.connection.setup.timeout.ms`. `kit.close()` then rejects with
-    `HealthKit adapter cleanup failed`, because `disconnect()` on a producer that never
-    connected errors with `Producer not connected`.
-
-  Revisit when the adapter loads `Producer` in Node ESM, bounds `connect`, and closes a
-  never-connected producer without error. It can then use the existing Kafka service.
-
+- `node-rdkafka` 3.6.1 (bundled librdkafka 2.12.0) no longer fails the ownership cases. The
+  adapter loads `Producer` in plain Node ESM, bounds an owned connect and metadata request at
+  5 s and settles them on the check signal, and `kit.close()` resolves for a producer that never
+  connected. Against the Kafka 3.9.1 service, run by hand, owned probes pass, owned close drops the
+  broker connection with no reconnect, a refused port fails in about 5 s, and a supplied producer
+  survives `kit.close()`. The packed consumer smoke covers the ESM load and refused port on every
+  CI run. Joining the existing Kafka service is a follow-up. It needs this job to load a
+  node-rdkafka build for its own Node version: the dependency cache key omits the Node version, so
+  a binary compiled by another CI leg can be restored here.
 - `@valkey/valkey-glide` 2.5.3 loads from its prebuilt binary and reaches Valkey.
   `GlideClient.close()` returns `void`. It does drop the server connection, but about three
   seconds later (5 of 5 runs), with nothing to await. A longer wait could absorb that, so the

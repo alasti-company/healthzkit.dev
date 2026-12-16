@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -222,6 +231,50 @@ void invalid;
     { cwd: temporary, timeout: 5000, stdio: "inherit" },
   );
   run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], temporary);
+  // Vitest's CommonJS interop hides that plain Node ESM sees no named Producer export
+  // on node-rdkafka, so check an owned client against a refused broker here. Reuse the
+  // workspace's native build; a restored dependency cache can hold one compiled for
+  // another Node ABI, and only then build the consumer's own copy.
+  const workspaceRdkafka = await realpath(join(root, "packages/kafka/node_modules/node-rdkafka"));
+  let workspaceRdkafkaLoads = true;
+  try {
+    execFileSync(process.execPath, ["-e", "require(process.argv[1])", workspaceRdkafka], {
+      stdio: "ignore",
+    });
+  } catch {
+    workspaceRdkafkaLoads = false;
+  }
+  if (workspaceRdkafkaLoads) {
+    const rdkafka = join(temporary, "node_modules/node-rdkafka");
+    await rm(rdkafka, { recursive: true, force: true });
+    await symlink(workspaceRdkafka, rdkafka);
+  } else {
+    run("npm", ["rebuild", "node-rdkafka"], temporary);
+  }
+  await writeFile(
+    join(temporary, "node-rdkafka.mjs"),
+    `import assert from 'node:assert/strict';
+import rdkafka from 'node-rdkafka';
+import { createHealthKit } from 'healthzkit';
+import { nodeRdKafkaAdapter } from '@healthzkit/kafka/node-rdkafka';
+const adapter = nodeRdKafkaAdapter({ config: { 'metadata.broker.list': '127.0.0.1:1' } });
+const kit = createHealthKit({ checks: [{ name: 'kafka', type: ['readiness'], adapter }] });
+const started = Date.now();
+const result = await adapter.check();
+const elapsed = Date.now() - started;
+assert.equal(result.status, 'fail');
+const { ERR__TRANSPORT, ERR__TIMED_OUT } = rdkafka.CODES.ERRORS;
+assert.ok([ERR__TRANSPORT, ERR__TIMED_OUT].includes(result.error.code), 'owned check failed before reaching librdkafka: ' + result.error);
+assert.ok(elapsed < 10_000, 'refused owned connect took ' + elapsed + 'ms');
+await kit.close();
+await kit.close();
+`,
+  );
+  execFileSync(process.execPath, ["node-rdkafka.mjs"], {
+    cwd: temporary,
+    timeout: 20_000,
+    stdio: "inherit",
+  });
   // Verify the advertised minimum Redis peer using packed declarations, without
   // skipLibCheck hiding references to types only available in newer drivers.
   const redisLegacy = join(temporary, "redis-legacy");

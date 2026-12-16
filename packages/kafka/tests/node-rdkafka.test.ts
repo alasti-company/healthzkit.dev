@@ -142,7 +142,7 @@ describe("nodeRdKafkaAdapter", () => {
     const Producer = vi.fn(function (_config?: unknown) {
       return client;
     });
-    vi.doMock("node-rdkafka", () => ({ Producer }));
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
 
     vi.resetModules();
     try {
@@ -170,9 +170,11 @@ describe("nodeRdKafkaAdapter", () => {
       constructCount += 1;
       return client;
     });
-    const importPromise = new Promise<{ Producer: typeof Producer }>((_resolve, reject) => {
-      rejectImport = reject;
-    });
+    const importPromise = new Promise<{ default: { Producer: typeof Producer } }>(
+      (_resolve, reject) => {
+        rejectImport = reject;
+      },
+    );
 
     vi.doMock("node-rdkafka", () => importPromise);
 
@@ -185,7 +187,7 @@ describe("nodeRdKafkaAdapter", () => {
     await expect(failed).resolves.toMatchObject({ status: "fail" });
 
     vi.doUnmock("node-rdkafka");
-    vi.doMock("node-rdkafka", () => ({ Producer }));
+    vi.doMock("node-rdkafka", () => ({ default: { Producer } }));
 
     const recovered = await adapter.check();
     expect(recovered.status).toBe("ok");
