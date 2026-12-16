@@ -141,6 +141,7 @@ overrides:
   pg@8.0.0>semver: 5.7.3
   decode-uri-component@0.2.2: 0.5.1
   minio>stream-json: 3.9.0
+  bullmq>semver: 7.8.6
 
 patchedDependencies:
   '@voidzero-dev/vite-plus-core@8.4.0': 6977a7c834bde35502614c51b0fb0fd57078d7b5524b908b2e9ee95449378d45
@@ -3636,11 +3637,6 @@ packages:
     resolution: {integrity: sha512-kM18BPOqTi0+TB68703/GJRpAML5Me+IDQsR1J26YB3EFKKNEyHIVZuWDX7+WKQB3tHwDwgk24BfhdpWUbytvQ==}
     hasBin: true
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
-    engines: {node: '>=10'}
-    hasBin: true
-
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
@@ -5712,7 +5708,7 @@ snapshots:
       ioredis: 5.11.1(supports-color@10.2.2)
       msgpackr: 2.0.5
       node-abort-controller: 3.1.1
-      semver: 7.8.5
+      semver: 7.8.6
       tslib: 2.8.1
     optionalDependencies:
       redis: 6.3.1(@opentelemetry/api@1.10.0)
@@ -6757,8 +6753,6 @@ snapshots:
   secure-json-parse@4.1.1: {}
 
   semver@5.7.3: {}
-
-  semver@7.8.5: {}
 
   semver@7.8.6: {}
 

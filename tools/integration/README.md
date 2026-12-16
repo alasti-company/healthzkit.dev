@@ -94,11 +94,23 @@ LocalStack accepts any signature, so the suites cover request building, signing,
 resolution, the HTTP handler, and error parsing, not signature rejection. `aws-sdk` v2 is
 retired and not tested here.
 
-These drivers stay mock-tested:
+These drivers stay mock-tested. Each entry names the version it was checked against and
+what would have to change before it joins this suite.
 
-- Upstash Redis is an HTTPS API. The Redis service speaks the Redis protocol and does not cover it.
 - Azure Service Bus uses the Azure SDK. The RabbitMQ broker does not cover it.
-- `mysql` 2 cannot authenticate to MySQL 8.4 with its default authentication plugin.
+- `mysql` 2.18.1 (last released January 2020) implements only `mysql_native_password`
+  (`lib/protocol/Auth.js`). Against the MySQL 8.4 service it fails with
+  `ER_NOT_SUPPORTED_AUTH_MODE`: the user is on `caching_sha2_password`, and 8.4 ships
+  `mysql_native_password` disabled. A separate MySQL 8.4 started with
+  `--mysql-native-password=ON` and a `mysql_native_password` user does pass the ownership
+  cases: repeated probes, SQL error, borrowed connection release, a supplied pool and a supplied
+  connection survive `kit.close()`, the owned pool ends, and a refused port leaves no reconnect.
+  It is not added. It would mean a second MySQL service that turns a deprecated plugin back on
+  for one unmaintained driver. MySQL 9.0 removed both the plugin and the option. Enabling it on
+  the existing service would change the server `mysql2` is tested against. Revisit if a `mysql`
+  release authenticates with `caching_sha2_password`, which would let it run against the
+  existing service. Also revisit if MySQL 8.4 with `mysql_native_password` re-enabled becomes a
+  documented target for the adapter.
 - `node-rdkafka` 3.6.1 (bundled librdkafka 2.12.0) no longer fails the ownership cases. The
   adapter loads `Producer` in plain Node ESM, bounds an owned connect and metadata request at
   5 s and settles them on the check signal, and `kit.close()` resolves for a producer that never
@@ -108,7 +120,28 @@ These drivers stay mock-tested:
   CI run. Joining the existing Kafka service is a follow-up. It needs this job to load a
   node-rdkafka build for its own Node version: the dependency cache key omits the Node version, so
   a binary compiled by another CI leg can be restored here.
-- `@valkey/valkey-glide` 2 loads from a prebuilt binary, and the Valkey service is up, but `GlideClient.close()` does not drop the server connection or stop a refused connect from retrying. It stays mock-tested.
+- `@valkey/valkey-glide` 2.5.3 loads from its prebuilt binary and reaches Valkey.
+  `GlideClient.close()` returns `void`. It does drop the server connection, but about three
+  seconds later (5 of 5 runs), with nothing to await. A longer wait could absorb that, so the
+  delay alone would not block the suite. Refusal does block it. `GlideClient.createClient`
+  against a refused port rejects after `connectionTimeout`, and the client core keeps
+  reconnecting after that (12 attempts in 30 s, with backoff capped near 3.2 s). No client object
+  is left for `kit.close()` to close. A `lazyConnect` client also keeps reconnecting after
+  `close()`. A connected client whose server went away stops after `close()`. The driver is not
+  forked to force a disconnect. Revisit when a GLIDE release stops reconnecting after
+  `createClient` rejects, or lets that attempt be cancelled.
+- Upstash (`@upstash/redis` 1.41.0) is an HTTPS REST API, and a cloud account is not a
+  disposable Compose service. The committed tests mock it. `upstash.test.ts` passes a stub
+  client, and `upstash-cancellation.test.ts` replaces `@upstash/redis` with `vi.doMock`. The
+  replacement models the client's request path: a deferred auto-pipeline, a function-form
+  `signal`, and no retry after an abort. When HEALTH-31 landed, the real client was run by hand
+  against a local HTTP server. That run showed that a function-form abort rejects with its reason
+  and sends nothing when the signal is already aborted, while a plain signal becomes a fake
+  `200 Aborted` response. No committed test repeats it. The adapter owns no connection and has
+  no `dispose`, so the close cases do not apply. Only a real Upstash database covers TLS, token
+  rejection, Upstash's error and rate-limit responses, and its latency. Revisit if Upstash ships a
+  local emulator that speaks its REST protocol. A committed local-server test for request
+  building and abort would run under `vp test`, not here.
 
 Cockroach, Drizzle, Prisma, SQLite, HTTP, Node, and PaaS adapters are not backed by a
 Compose service here. Cockroach and the query builders are covered only through the
