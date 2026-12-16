@@ -31,8 +31,6 @@ export function cockroachPgAdapter(options: CockroachPgAdapterOptions): HealthAd
     client: ClientBase;
     release: () => void;
   }> {
-    const { Pool } = await import("pg");
-
     if ("connectionString" in options) {
       if ("client" in options) {
         throw new Error("cockroachPgAdapter accepts either connectionString or client, not both");
@@ -42,6 +40,7 @@ export function cockroachPgAdapter(options: CockroachPgAdapterOptions): HealthAd
         throw new Error("cockroachPgAdapter connectionString must be a non-empty string");
       }
 
+      const { Pool } = await import("pg");
       if (!internalPool) {
         internalPool = new Pool({
           connectionString: options.connectionString,
@@ -55,12 +54,26 @@ export function cockroachPgAdapter(options: CockroachPgAdapterOptions): HealthAd
     }
 
     if ("client" in options) {
-      if (options.client instanceof Pool) {
-        const poolClient: PoolClient = await options.client.connect();
+      const suppliedClient = options.client;
+
+      // Compare the pool shape rather than the constructor, as pg may be loaded twice.
+      // Direct clients also have connect(), but do not expose pool counters.
+      if (
+        suppliedClient &&
+        !("release" in suppliedClient) &&
+        "totalCount" in suppliedClient &&
+        typeof suppliedClient.totalCount === "number" &&
+        "idleCount" in suppliedClient &&
+        typeof suppliedClient.idleCount === "number" &&
+        "waitingCount" in suppliedClient &&
+        typeof suppliedClient.waitingCount === "number" &&
+        typeof suppliedClient.connect === "function"
+      ) {
+        const poolClient: PoolClient = await suppliedClient.connect();
         return { client: poolClient, release: () => poolClient.release() };
       }
 
-      return { client: options.client, release: () => {} };
+      return { client: suppliedClient as ClientBase, release: () => {} };
     }
 
     throw new Error("cockroachPgAdapter requires either connectionString or client");

@@ -1,16 +1,21 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 import type { ClientBase } from "pg";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { cockroachPgAdapter } from "../src/pg.ts";
 
 describe("src/pg.ts", () => {
   test("runs default query on a direct client and returns ok with latency metadata", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
-    const client = { query } as unknown as ClientBase;
+    const connect = vi.fn();
+    const end = vi.fn();
+    const client = Object.assign(new Client(), { query, connect, end });
     const adapter = cockroachPgAdapter({ client });
     const result = await adapter.check();
     expect(result.status).toBe("ok");
     expect(query).toHaveBeenCalledWith("SELECT 1");
+    await adapter.dispose!();
+    expect(connect).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
     expect(result.metadata?.latencyMs).toBeGreaterThanOrEqual(0);
   });
 
@@ -28,7 +33,7 @@ describe("src/pg.ts", () => {
       release: vi.fn(),
     };
     const connect = vi.fn().mockResolvedValue(inner);
-    const pool = Object.assign(Object.create(Pool.prototype), { connect }) as Pool;
+    const pool = Object.assign(new Pool(), { connect });
     const adapter = cockroachPgAdapter({ client: pool });
     const result = await adapter.check();
     expect(result.status).toBe("ok");

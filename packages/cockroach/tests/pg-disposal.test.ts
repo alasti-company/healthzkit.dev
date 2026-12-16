@@ -1,3 +1,4 @@
+import { Pool } from "pg";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cockroachPgAdapter } from "../src/pg.ts";
 
@@ -11,7 +12,7 @@ describe("cockroachPgAdapter disposal", () => {
     const borrowed = { query: vi.fn().mockResolvedValue({}), release: vi.fn() };
     const client = {
       connect: vi.fn().mockResolvedValue(borrowed),
-      query: borrowed.query,
+      query: vi.fn().mockResolvedValue({}),
       totalCount: 0,
       idleCount: 0,
       waitingCount: 0,
@@ -22,7 +23,7 @@ describe("cockroachPgAdapter disposal", () => {
       return resource;
     });
     vi.doMock("pg", () => ({ Pool: construct }));
-    return { resource, cleanup, construct };
+    return { resource, borrowed, cleanup, construct };
   }
 
   test("disposes one lazily owned resource after concurrent checks, exactly once", async () => {
@@ -39,10 +40,22 @@ describe("cockroachPgAdapter disposal", () => {
     expect((await adapter.check()).status).toBe("fail");
   });
 
-  test("never cleans up a supplied resource", async () => {
-    const { resource, cleanup, construct } = fixture();
-    const adapter = cockroachPgAdapter({ client: resource } as never);
+  test("borrows and releases a client from a supplied pool with a different constructor", async () => {
+    const { resource, borrowed, cleanup, construct } = fixture();
+    // The caller uses the real pg module, while the adapter resolves the mocked module.
+    const pool = Object.assign(new Pool(), {
+      connect: resource.connect,
+      query: resource.query,
+      end: cleanup,
+    });
+    const metadata = vi.fn().mockReturnValue({ database: "cockroach" });
+    const adapter = cockroachPgAdapter({ client: pool, metadata });
     expect((await adapter.check()).status).toBe("ok");
+    expect(resource.connect).toHaveBeenCalledOnce();
+    expect(resource.query).not.toHaveBeenCalled();
+    expect(borrowed.query).toHaveBeenCalledWith("SELECT 1");
+    expect(metadata).toHaveBeenCalledWith(borrowed, undefined);
+    expect(borrowed.release).toHaveBeenCalledOnce();
     await adapter.dispose!();
     expect(construct).not.toHaveBeenCalled();
     expect(cleanup).not.toHaveBeenCalled();
