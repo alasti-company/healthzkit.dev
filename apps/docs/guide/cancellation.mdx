@@ -1,0 +1,136 @@
+---
+title: Cancellation
+description: What happens to driver work when a Healthzkit check times out. Which adapters abort their operation, which keep running, and how to bound the ones that keep running.
+---
+
+A readiness check has a deadline. When the deadline passes, Healthzkit answers `fail`, readiness returns **503**, and your orchestrator can take the replica out of rotation. That answer does not stop the query the check started. Unless the adapter can abort it, the query keeps running against a dependency that is already slow.
+
+This page explains which adapters stop their work when a check times out, which keep running, and what to configure for the ones that keep running. The per-driver evidence is the [driver timeouts](/guide/checks-and-adapters#driver-timeouts) table.
+
+## What a timed-out check leaves behind
+
+Each check has a deadline: its `timeout`, then `defaults.timeout`, then **5,000ms**. When it expires, the check fails with `Check "<name>" timed out after <ms>ms`. The operation behind it continues until the driver settles it. Until then:
+
+- **The check keeps failing.** Within one kit, requests for the same check share one underlying operation. After a timeout, later requests fail immediately until that operation settles, even if the dependency has already recovered. A late result cannot turn the timeout into a success. A scheduled check skips refreshes while its previous run is pending.
+- **The dependency keeps doing the work.** A client-side timeout can leave server work running. A server-side limit, such as Postgres `statement_timeout`, stops it there.
+- **Borrowed connections stay borrowed.** Adapters release a pooled connection when its work settles, not when the check times out. On a pool your application shares, that connection is unavailable to application queries until then.
+- **Shutdown waits for it.** `kit.close()` waits for underlying operations to settle. Without `closeTimeoutMs`, an operation that never settles keeps close pending indefinitely.
+
+Healthzkit limits how much of this accumulates. It does not start a second operation for a check while the first is pending, so a driver that never settles costs one operation per check per kit, not one per request. How long that operation runs is up to the driver and the server. Some driver defaults are long: `node-rdkafka` waits 30 s by default to connect and to fetch metadata, and `mysql` and `mysql2` pools can wait indefinitely for a connection. Without a driver or server limit, nothing bounds it.
+
+## Three classes
+
+Every adapter in the driver timeouts table falls into one of three classes. The class depends on the driver call the adapter makes, and sometimes on the driver version and on who owns the client.
+
+| Class                     | When the deadline expires                                                                                                                                                              | Adapters                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Aborts the operation**  | The adapter passes `context.signal` to a driver call that accepts it. The driver stops that one operation. Other work on a shared client continues.                                    | HTTP; S3, DynamoDB, and SQS (AWS SDK v3); Azure Service Bus; Elasticsearch; MongoDB and Mongoose (driver 6.13+); node-redis; Upstash (adapter-owned client); postgres.js 4.x (adapter-owned client); `memoryAdapter` with `useCgroupLimit`                                                               |
+| **Reports only**          | The check fails on time. The driver call takes no signal, or its only cancel would also stop unrelated work, so the operation runs until it finishes or hits a driver or server limit. | pg (Postgres and CockroachDB); postgres.js 3.x and supplied postgres.js clients; mysql and mysql2; ioredis and iovalkey; BullMQ; Valkey GLIDE; memcached and memjs; MinIO; KafkaJS; node-rdkafka; amqplib and amqp-connection-manager; sqlite3; libsql; Prisma; Upstash (supplied client); `diskAdapter` |
+| **Cannot be interrupted** | The check runs synchronously and blocks the event loop. The deadline timer cannot fire until the work returns.                                                                         | better-sqlite3; `memoryAdapter` with `maxBytes` and `eventLoopAdapter`, which read in-process values without I/O                                                                                                                                                                                         |
+
+Drizzle follows the driver you give it. An abort covers only the adapter's own call: node-redis aborts a command that is still waiting to be written, but a command already sent runs until the server replies. Custom credential providers, request handlers, and metadata hooks need their own bounds. The [driver timeouts](/guide/checks-and-adapters#driver-timeouts) table names the exact driver API or hazard behind each row and the settings to use.
+
+## How cancellation works
+
+### `CheckContext.signal`
+
+Healthzkit calls `adapter.check({ signal })`. Each underlying operation gets its own `AbortSignal`, which aborts in two cases:
+
+- **The check deadline expires.** The reason is the timeout error.
+- **`kit.close()` starts.** The reason is `Error("HealthKit is closing")`. Operations that already timed out keep their timeout reason.
+
+An adapter that can cancel passes the signal to the driver call. Metadata hooks receive the same signal as their second argument. See [Deadlines and cancellation](/guide/checks-and-adapters#deadlines-and-cancellation) for a custom adapter that forwards it to `fetch`.
+
+### The check deadline
+
+The deadline bounds the health response, not the driver. Healthzkit races the operation against a timer. When the timer wins, the check fails and the signal aborts. Healthzkit does not wait for the adapter to react. The operation is released only when it settles.
+
+### Shutdown and `closeTimeoutMs`
+
+`kit.close()` aborts the signal of every check still running. It then waits for accepted requests and underlying operations to settle before it calls each adapter's `dispose()`. Drivers that honor the signal can settle promptly and release borrowed connections. Reports-only drivers run until they finish or hit their own timeout.
+
+Set `closeTimeoutMs` to bound that wait. When it expires, close attempts every adapter's `dispose()` and rejects with `HealthKitCloseTimeoutError`. It does not force driver work to finish, and it does not abort the signal a second time. The [long-lived Node example](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-node) sets `closeTimeoutMs: 5_000`. A `pg` query ignores the signal, so a hung check makes `close()` reject, and shutdown exits without calling `pool.end()`, which would wait for the hung check's borrowed client. See [Shutdown and disposal](/guide/scheduling#shutdown-and-disposal).
+
+### Why cancellation is cooperative
+
+JavaScript cannot stop a pending promise from outside. An `AbortSignal` only notifies listeners. Work stops when the code that owns it listens and the driver offers a way to stop it. Healthzkit cannot cancel a driver call on its own, so each adapter decides.
+
+Adapters forward the signal only where the driver can abort one operation. Two rules keep the rest in the reports-only class:
+
+- **Never cancel unrelated work.** Some drivers do offer a cancel, but it acts on more than the health query. A Postgres cancel request targets the backend process, not the query. sqlite3's `interrupt()` and libsql's `close()` act on the whole connection or client. On a supplied Upstash client, a client-level `signal` would apply to every request on that client.
+- **Never close a supplied client.** A client you pass in belongs to your application. Adapters dispose only resources they create.
+
+## Examples from each class
+
+### Aborts: postgres.js 4.x on an adapter-owned client
+
+postgres.js 4.x added `Query.signal()`. When you pass `connectionString`, `postgresJsAdapter` creates its own `{ max: 1 }` client and passes the check signal to `query.signal()`. On abort, the check fails with the signal's reason.
+
+The real-service suite checks the hardest case: an abort while the client is still connecting. Against postgres.js 4.3.0 and Postgres 17, a proxy holds the startup handshake, the test aborts the check, and expects `fail` with the caller's reason. It then expects the next check on the same client to return `ok`.
+
+That case is why postgres.js was a "No" before 4.x. On postgres.js 3.4.9, the only cancel was `Query#cancel()`. In our audit, calling it while the adapter's own pool was still connecting wedged that pool. The adapter did not forward the signal until 4.x offered a per-query one.
+
+The AWS SDK v3 suites check that an abort reaches the network. Against LocalStack 4.12, a proxy holds an in-flight S3, SQS, or DynamoDB request. Aborting the signal must fail the check with the caller's reason within 500 ms and close that connection. The same supplied client must then probe successfully.
+
+### Reports only: postgres.js 3.x and supplied clients
+
+The same adapter is reports-only on its other paths. postgres.js 3.x queries take no signal, so the adapter awaits the query. A supplied `sql` gets no signal even on 4.x. It is your application's client, and a Postgres cancel request targets the backend process, not the query. A cancel that arrives after the health query finished can hit your next query on that connection.
+
+Use `connect_timeout` (seconds) and a server `statement_timeout`. `idle_timeout` is not a query deadline.
+
+### Reports only: `diskAdapter` and `statfs`
+
+`diskAdapter` calls `fs.promises.statfs`. Its options carry only `bigint`. A signal passed to it is ignored: on Node.js 24.18.0, `statfs` called with an already-aborted signal still resolves. The adapter checks the signal before and after the call, so an aborted check returns the abort reason instead of the filesystem result. Filesystem I/O already in progress continues. No driver setting applies.
+
+### Reports only: sqlite3 and connection-wide `interrupt()`
+
+sqlite3 does have a cancel. `Database#interrupt()` (sqlite3 6.0.1) takes no statement: it interrupts whatever the connection is running. On a supplied `Database`, that includes your application's statements, so the adapter does not call it. The check fails on time and the query runs to completion. A busy timeout (`busyTimeout`) bounds lock waiting, not query execution.
+
+### Cannot be interrupted: better-sqlite3
+
+better-sqlite3 runs queries synchronously and has no interrupt API (better-sqlite3 13.0.3). While a query runs, the event loop is blocked. Healthzkit's deadline timer cannot fire, and nothing else in the process runs. When the query returns, the check resolves before the timer gets a turn, so a slow query can return `ok` after its deadline has passed.
+
+Keep the health query trivial. The default is `SELECT 1`. A busy timeout (`timeout`) bounds lock waiting, not query execution.
+
+## If your driver reports only
+
+Bound the work outside Healthzkit. Configure the driver once, on the client you pass in, or through the adapter's driver options where exposed.
+
+```ts
+import { Pool } from "pg";
+import { createHealthKit } from "healthzkit";
+import { pgAdapter } from "@healthzkit/postgres/pg";
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 10,
+  connectionTimeoutMillis: 1_000,
+  query_timeout: 1_500,
+  statement_timeout: 1_500,
+});
+
+export const kit = createHealthKit({
+  defaults: { timeout: 2_000 },
+  closeTimeoutMs: 5_000,
+  checks: [
+    {
+      name: "database",
+      type: ["readiness"],
+      adapter: pgAdapter({ client: pool }),
+      schedule: { intervalMs: 5_000 },
+    },
+  ],
+});
+
+// On shutdown, after draining traffic:
+await kit.close();
+await pool.end();
+```
+
+- **Set driver timeouts below the check deadline.** Cover connection establishment, pool acquisition, commands, and retries. A connection timeout alone does not bound a query on an established connection. A driver budget shorter than the deadline lets the driver settle and release borrowed connections before the health response expires.
+- **Add a server-side limit.** A client query timeout such as `query_timeout` may leave the query running on the server. `statement_timeout` stops it there. For MySQL, use a server execution limit.
+- **Give health its own connection when you need isolation.** Sharing the application pool proves the pool your requests use. A dedicated connection keeps a stuck health query from holding application capacity. Within one kit, Healthzkit runs one operation per check at a time, so one connection is enough. With `connectionString`, `pgAdapter` and `postgresJsAdapter` already create their own one-connection pool. For RabbitMQ, the table recommends dedicated health connections because connection settings do not guarantee a deadline for `createChannel`.
+- **Bound shutdown.** Set `closeTimeoutMs` below your orchestrator's grace period, and keep an application deadline for the resources you own.
+- **Schedule checks.** [Scheduling](/guide/scheduling) controls how often a check reaches the dependency. It does not replace driver timeouts.
+
+For the settings each driver needs, see the [driver timeouts](/guide/checks-and-adapters#driver-timeouts) table. To write an adapter that cancels, forward the signal only to a call that aborts one operation, as the [SQL Server example](/guide/checks-and-adapters#sql-server) does with `request.cancel()`.
