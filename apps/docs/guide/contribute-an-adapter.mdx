@@ -18,7 +18,7 @@ You do not need a new package to check a dependency. [Dependencies without an of
 A driver is a good candidate when all of these hold:
 
 - **A read proves availability.** One call reaches the dependency and fails when it is down, such as `SELECT 1`, a `PING`, cluster health, or a metadata request. Reading local client state is not enough when it can report healthy while the server is gone.
-- **The check never writes.** No test keys, no probe messages, no temporary tables. A readiness check runs every few seconds on every replica, so it must leave no trace in the dependency.
+- **The check never writes.** No test keys, no test messages, no temporary tables. A readiness check runs every few seconds on every replica, so it must leave no trace in the dependency.
 - **The client can be supplied or owned cleanly.** The adapter accepts your application's client and never closes it. If it also builds its own client from connection options, it can dispose that client on `kit.close()`. Some adapters, such as BullMQ, accept only a supplied client. That is fine when the issue says so.
 - **The check can be tested against a real service.** A disposable container in the [integration suite](https://github.com/alasti-company/healthzkit.dev/blob/main/tools/integration/README.md) is the default. If the driver cannot run there, you need a checkable reason it stays mock-tested, as described in the checklist.
 
