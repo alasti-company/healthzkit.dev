@@ -17,7 +17,7 @@ DATABASE_URL=postgres://postgres:example@localhost:5432/postgres vp run --filter
 # or start:express
 ```
 
-`PORT` defaults to `3000`. Probe `/healthz/startup`, `/healthz/live`, `/healthz/ready`, and `/` as in the Node example.
+`PORT` defaults to `3000`. Probe `/healthz/startup`, `/healthz/live`, and `/healthz/ready` as in the Node example. `/` stands in for application traffic: it answers `{"message":"hello"}` and returns 503 once the drain begins.
 
 ## Shutdown
 

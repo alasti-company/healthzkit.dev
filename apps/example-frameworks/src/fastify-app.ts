@@ -10,12 +10,7 @@ export function createFastifyApplication(pool: Pool) {
   void app.register(healthz, { kit });
   app.get("/", async (_request, reply) => {
     if (draining) return reply.status(503).send({ error: "shutting down" });
-    try {
-      await pool.query("SELECT 1");
-      return { message: "hello" };
-    } catch {
-      return reply.status(503).send({ error: "service unavailable" });
-    }
+    return { message: "hello" };
   });
   return {
     app,

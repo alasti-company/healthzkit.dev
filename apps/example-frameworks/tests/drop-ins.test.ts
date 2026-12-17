@@ -70,9 +70,6 @@ describe.each(["fastify", "express"] as const)("%s drop-in", (framework) => {
     expect(ready.status).toBe(503);
     expect(await ready.text()).not.toMatch(/secret|internal-host|password/);
     expect((await fetch(`${url}/healthz/live`)).status).toBe(200);
-    const home = await fetch(`${url}/`);
-    expect(home.status).toBe(503);
-    expect(await home.text()).not.toContain("secret");
   });
 
   it("drains on shutdown, then closes HTTP, the kit, and the app-owned pool in order", async () => {
