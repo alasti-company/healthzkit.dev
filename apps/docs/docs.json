@@ -55,6 +55,7 @@
           "guide/getting-started",
           "guide/integrate-healthzkit",
           "guide/checks-and-adapters",
+          "guide/cancellation",
           "guide/scheduling",
           "guide/observability",
           "guide/frameworks",

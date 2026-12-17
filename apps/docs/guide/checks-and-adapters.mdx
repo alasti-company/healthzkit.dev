@@ -44,7 +44,7 @@ const adapter: HealthAdapter = {
 };
 ```
 
-A deadline bounds the health response; it does not forcibly cancel driver work. Scheduling jitter waits before a background run starts and does not change this deadline. A health request does not wait out a pending initial delay. Adapters must use the signal with an API that supports cancellation. The HTTP adapter forwards it to `fetch`, AWS SDK v3 S3 and DynamoDB pass it as `abortSignal`, Elasticsearch passes it as a request `signal`, node-redis passes it to `sendCommand`, and MongoDB and Mongoose pass it to `command`. These paths leave shared clients open.
+A deadline bounds the health response; it does not forcibly cancel driver work. Scheduling jitter waits before a background run starts and does not change this deadline. A health request does not wait out a pending initial delay. Adapters must use the signal with an API that supports cancellation. The HTTP adapter forwards it to `fetch`, AWS SDK v3 S3 and DynamoDB pass it as `abortSignal`, Elasticsearch passes it as a request `signal`, node-redis passes it to `sendCommand`, and MongoDB and Mongoose pass it to `command`. These paths leave shared clients open. See [Cancellation](/guide/cancellation) for what keeps running after a deadline and how to bound it.
 
 Within one kit, concurrent requests for the same check share one operation, including liveness and readiness requests. If it times out, later requests fail immediately until the underlying operation settles. A late result cannot turn that timeout into a success. After settlement, checks without an active scheduled cache start a fresh operation on the next request. Scheduled checks keep serving the cached result until a later interval refreshes it. Other checks and other kit instances run independently. Stopping or restarting scheduling does not release pending adapter work.
 
@@ -62,7 +62,8 @@ other cancellation APIs. Each “No” row names the limit that keeps it coopera
 the call takes no signal, or the only cancel would also stop unrelated work on a
 shared client. Configure these options on your injected client, or via
 the adapter's driver configuration where exposed. Verify names and units against
-your installed driver version.
+your installed driver version. [Cancellation](/guide/cancellation) groups these rows into three classes
+and explains each with an example.
 
 | Adapter / driver                               | Context cancellation                                                                                                                                                   | Driver timeout guidance                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

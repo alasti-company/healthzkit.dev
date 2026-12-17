@@ -50,6 +50,10 @@ app.all("/healthz/*", (c) => health(c.req.raw));
 
 After draining your application traffic, call `await kit.close()` to stop scheduling, wait for pending health checks, and dispose adapter-owned clients and pools. Close is terminal and idempotent; new health requests reject once it begins. Cleanup attempts every adapter and reports failures with `AggregateError`. Supplied clients remain yours to close. Use `kit.stop()` when you only want to pause scheduling and keep the kit reusable. See [shutdown and disposal](./packages/healthzkit/README.md#shutdown-and-disposal) for pending-work and failure behavior.
 
+## Cancellation
+
+A check deadline bounds the health response, not the driver. When a check times out, some adapters abort their operation and others leave it running until the driver or server stops it. [Cancellation](https://healthzkit.dev/guide/cancellation) lists which adapters fall into each class, why, and the driver timeouts and server limits that bound the rest.
+
 ## Packages
 
 | Package                                                         | npm                             | Description                                                                                                                                                                                                   |
