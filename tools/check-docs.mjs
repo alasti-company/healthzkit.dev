@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -143,3 +143,102 @@ for (const [label, sourcePath] of [
   );
 }
 run("vp", ["run", "--filter", "@healthzkit/example-telemetry", "test"]);
+
+const frameworks = await readFile(join(docs, "guide/frameworks.mdx"), "utf8");
+function indentedFences(label) {
+  const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return [
+    ...frameworks.matchAll(
+      new RegExp(`^( *)\`\`\`ts ${escapedLabel}\\n([\\s\\S]*?)^\\1\`\`\``, "gm"),
+    ),
+  ].map(([, indent, body]) =>
+    body
+      .split("\n")
+      .map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+      .join("\n"),
+  );
+}
+for (const label of ["healthz-plugin.ts", "healthz-mount.ts"]) {
+  const fences = indentedFences(label);
+  assert.equal(fences.length, 1, `Expected one ${label} example`);
+  assert.equal(
+    fences[0],
+    await readFile(join(root, "apps/example-frameworks/src", label), "utf8"),
+    `${label} drifted from the example`,
+  );
+}
+run("vp", ["run", "--filter", "@healthzkit/example-frameworks", "test"]);
+
+// Run the Next.js route module with a real pg Pool. Nothing listens on port 1, so readiness fails.
+const nextKit = indentedFences("app/healthz/kit.ts");
+const nextRoute = indentedFences("app/healthz/[route]/route.ts");
+assert.equal(nextKit.length, 1, "Expected one Next.js kit example");
+assert.equal(nextRoute.length, 1, "Expected one Next.js route example");
+assert.doesNotMatch(nextKit[0], /schedule|kit\.start\(/, "Serverless Next.js checks run on demand");
+const next = await mkdtemp(join(root, "apps/example-frameworks/.docs-check-"));
+try {
+  await mkdir(join(next, "app/healthz/[route]"), { recursive: true });
+  await writeFile(join(next, "app/healthz/kit.ts"), nextKit[0]);
+  await writeFile(join(next, "app/healthz/[route]/route.ts"), nextRoute[0]);
+  await writeFile(
+    join(next, "verify.ts"),
+    `import assert from "node:assert/strict";
+import * as route from "./app/healthz/[route]/route";
+
+const call = (method: string, path: string) => {
+  const handler = route[method as keyof typeof route];
+  return handler(new Request(\`http://localhost\${path}\`, { method }));
+};
+for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+  assert.equal(typeof route[method as keyof typeof route], "function", method);
+}
+for (const path of ["/healthz/live", "/healthz/startup"]) {
+  const response = await call("GET", path);
+  assert.equal(response.status, 200, path);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+}
+const ready = await call("GET", "/healthz/ready");
+assert.equal(ready.status, 503);
+const body = await ready.text();
+assert.match(body, /"database":\\{"status":"fail"/);
+assert.doesNotMatch(body, /secret|ECONNREFUSED|127\\.0\\.0\\.1|error|metadata/);
+const head = await call("HEAD", "/healthz/ready");
+assert.equal(head.status, 503);
+assert.equal(await head.text(), "");
+for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+  const response = await call(method, "/healthz/ready");
+  assert.equal(response.status, 405, method);
+  assert.equal(response.headers.get("allow"), "GET, HEAD");
+}
+assert.equal((await call("GET", "/healthz/nope")).status, 404);
+console.log("Next.js recipe: route exports, on-demand probes, redaction, HEAD, and 405 passed");
+`,
+  );
+  await writeFile(
+    join(next, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2023",
+        module: "ESNext",
+        moduleResolution: "Bundler",
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ["node"],
+      },
+      files: ["verify.ts"],
+    }),
+  );
+  run(process.execPath, [
+    join(root, "packages/healthzkit/node_modules/typescript/bin/tsc"),
+    "--project",
+    join(next, "tsconfig.json"),
+  ]);
+  execFileSync("vpx", [join(next, "verify.ts")], {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, DATABASE_URL: "postgres://healthzkit:secret@127.0.0.1:1/app" },
+  });
+} finally {
+  await rm(next, { recursive: true, force: true });
+}

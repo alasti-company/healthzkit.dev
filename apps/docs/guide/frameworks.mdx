@@ -5,9 +5,10 @@ description: Wire healthzkit into Elysia, Express, Fastify, Hono, Next.js, and N
 
 Mount healthzkit on your HTTP framework. Fetch-based frameworks can return `createFetchHandler` or `toFetchResponse`. Express, Fastify, and Node `http` copy `status`, `headers`, and `body` onto the native response. Copy every header, including `Cache-Control` and `Allow`.
 
-Two runnable applications cover the surrounding lifecycle:
+Three runnable applications cover the surrounding lifecycle:
 
 - [Long-lived Node example](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-node) — Hono, a shared Postgres pool, finite driver limits, filtered output, Kubernetes probes, draining, and a bounded shutdown deadline. The tested helper is [`createShutdown`](https://github.com/alasti-company/healthzkit.dev/blob/main/apps/example-node/src/shutdown.ts).
+- [Fastify and Express example](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-frameworks) — the Fastify plugin and Express middleware below, each serving the same kit with the same drain and shutdown order.
 - [Workers example](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-hono) — on-demand checks in a serverless isolate.
 
 The [integration recipe](/guide/integrate-healthzkit) is the canonical kit. The blocks below keep each framework's routing and server shutdown.
@@ -18,7 +19,7 @@ Call `kit.start()` in a process you start and stop: a Node server, a Bun process
 
 In Cloudflare Workers, serverless functions, and other isolates the platform freezes between requests, run checks on demand. Leave out `kit.start()` and `schedule`. A timer started during a request does not give you a reliable refresh loop, and the platform can discard the isolate before a shutdown handler runs.
 
-Next.js follows the host. App Router handlers on a serverless platform stay on demand. A long-lived `next start` process on a VM can use the long-lived kit from process bootstrap.
+Next.js follows the host. App Router handlers on a serverless platform stay on demand. See [Next.js and Vercel](#nextjs-and-vercel).
 
 ## Long-lived process
 
@@ -130,25 +131,32 @@ Replace the process check when startup depends on asynchronous initialization. T
   </Tab>
 
   <Tab title="Express">
-    ```ts
+    Install Express 5 in your application with `npm install express` and `npm install -D @types/express`. healthzkit does not depend on it. Copy this middleware:
+
+    ```ts healthz-mount.ts
+    import type { NextFunction, Request, Response } from "express";
+    import type { HealthKit } from "healthzkit";
+
+    export function healthz(kit: HealthKit) {
+      return async (req: Request, res: Response, next: NextFunction) => {
+        const out = await kit.handleRequest({ method: req.method, path: req.baseUrl + req.path });
+        if (!out) return next();
+        // end(), not send(): send() adds an ETag and can answer a conditional probe with 304.
+        res.status(out.status).set(out.headers).end(out.body);
+      };
+    }
+    ```
+
+    ```ts server.ts
     import express from "express";
+    import { healthz } from "./healthz-mount.ts";
     import { bindShutdown, kit } from "./kit.ts";
 
-    kit.start();
-
     const app = express();
-    app.use("/healthz", async (req, res, next) => {
-      const out = await kit.handleRequest({
-        method: req.method,
-        path: `${req.baseUrl}${req.path}`,
-      });
-      if (!out) return next();
-      res.status(out.status).set(out.headers);
-      if (req.method === "HEAD") res.end();
-      else res.send(out.body);
-    });
+    app.use(healthz(kit));
 
-    const server = app.listen(3000);
+    const server = app.listen(3000, "0.0.0.0");
+    kit.start();
     const shutdown = bindShutdown(
       () =>
         new Promise((resolve, reject) => {
@@ -162,30 +170,48 @@ Replace the process check when startup depends on asynchronous initialization. T
     }
     ```
 
-    `res.set(out.headers)` forwards `Cache-Control` and `Allow`. `handleRequest` covers startup, liveness, readiness, `HEAD`, and 405.
+    The middleware passes every request path to `kit.handleRequest` and calls `next()` for paths the kit does not serve. It copies the kit's status, `Cache-Control`, `Allow`, and filtered body unchanged, so output filtering and the drain state apply. `handleRequest` covers startup, liveness, readiness, `HEAD`, and 405. Mounting under a path also works: `app.use("/healthz", healthz(kit))`. Express 5 forwards a rejected async middleware to your error handler. Express 4 does not, so use Express 5.
 
   </Tab>
 
   <Tab title="Fastify">
-    ```ts
+    Install Fastify 5 in your application with `npm install fastify`. healthzkit does not depend on it. Copy this plugin:
+
+    ```ts healthz-plugin.ts
+    import type { FastifyPluginAsync } from "fastify";
+    import type { HealthKit } from "healthzkit";
+
+    export interface HealthzOptions {
+      kit: HealthKit;
+      /** Must equal the kit's basePath. A Fastify `prefix` only moves the public URL. */
+      basePath?: string;
+    }
+
+    export const healthz: FastifyPluginAsync<HealthzOptions> = async (app, options) => {
+      const { kit, basePath = "/healthz" } = options;
+      for (const route of ["live", "ready", "startup"]) {
+        const path = `${basePath}/${route}`;
+        if (!kit.matchHealthPath(path)) throw new Error(`${path} is not a route of this kit`);
+        app.all(path, async (request, reply) => {
+          const out = await kit.handleRequest({ method: request.method, path });
+          if (!out) return reply.callNotFound();
+          return reply.status(out.status).headers(out.headers).send(out.body);
+        });
+      }
+    };
+    ```
+
+    ```ts server.ts
     import Fastify from "fastify";
+    import { healthz } from "./healthz-plugin.ts";
     import { bindShutdown, kit } from "./kit.ts";
 
+    const app = Fastify();
+    await app.register(healthz, { kit });
+    await app.listen({ host: "0.0.0.0", port: 3000 });
     kit.start();
 
-    const app = Fastify();
-    app.all("/healthz/:route", async (request, reply) => {
-      const out = await kit.handleRequest({
-        method: request.method,
-        path: request.url.split("?")[0] ?? "/",
-      });
-      if (!out) return reply.callNotFound();
-      for (const [name, value] of Object.entries(out.headers)) reply.header(name, value);
-      return reply.status(out.status).send(request.method === "HEAD" ? null : out.body);
-    });
-
     const shutdown = bindShutdown(() => app.close());
-    await app.listen({ host: "0.0.0.0", port: 3000 });
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
       process.on(signal, () => {
         void shutdown().catch(() => process.exit(1));
@@ -193,7 +219,7 @@ Replace the process check when startup depends on asynchronous initialization. T
     }
     ```
 
-    `app.all` registers every method Fastify supports, including TRACE and QUERY. Fastify does not route CONNECT.
+    The plugin registers the startup, liveness, and readiness routes. It sends the kit's status, headers, and filtered body unchanged, so output filtering and the drain state apply. `app.all` registers every method Fastify routes, and the kit answers anything except `GET` and `HEAD` with 405. A Fastify `prefix` moves only the public URL: `app.register(healthz, { kit, prefix: "/internal" })` serves `/internal/healthz/ready`. When the kit sets `basePath`, pass the same `basePath` to the plugin. Registration fails if the kit does not serve that path. `app.close()` waits for in-flight requests and closes idle keep-alive connections before `bindShutdown` closes the kit and the pool.
 
   </Tab>
 
@@ -263,13 +289,28 @@ Replace the process check when startup depends on asynchronous initialization. T
 
 ## Serverless handlers
 
-Run checks when a health request arrives. Use a driver that this runtime supports, and set a finite client timeout. The Node `pg.Pool` above belongs to a long-lived process. Public responses still hide errors and metadata.
+Run checks when a health request arrives. Use a driver that this runtime supports, and set a finite client timeout. Public responses still hide errors and metadata.
 
-There is no process-wide drain. The platform discards the isolate, so route modules should not call `kit.beginDrain()`, `kit.close()`, or `pool.end()` at the end of a request. When you operate a long-lived Node server yourself, use the shutdown sequence above from process bootstrap.
+There is no process-wide drain. The platform decides when an instance stops taking traffic and discards it, so route modules should not call `kit.beginDrain()`, `kit.close()`, or `pool.end()` at the end of a request. When you operate a long-lived Node server yourself, use the shutdown sequence above from process bootstrap.
+
+### Next.js and Vercel
+
+A serverless Next.js deployment runs your route handler per invocation. The [long-lived Node example](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-node) runs one process that you start, drain, and stop. The same kit API behaves differently in each:
+
+| Feature                      | Serverless (Vercel Functions and similar hosts)                                                                                                                                                                       | Long-lived process (the Node example)                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| On-demand checks             | Work. Each health request runs its checks under their timeouts.                                                                                                                                                       | Work.                                                               |
+| `schedule` and `kit.start()` | Do not work. The platform can freeze or discard the instance between invocations, so a refresh timer is unreliable. Leave both out.                                                                                   | Work. Readiness serves cached results.                              |
+| Module-scope kit and pool    | Reused only while the platform keeps an instance warm. Every instance holds its own pool.                                                                                                                             | One kit and one pool per process.                                   |
+| `kit.beginDrain()`           | Has nothing to drain. The platform routes traffic by its own signals, not by your readiness route.                                                                                                                    | Fails readiness while the load balancer removes the instance.       |
+| `SIGTERM` cleanup            | Best effort only. Vercel Functions on Node.js get `SIGTERM` and [up to 500 ms](https://vercel.com/changelog/vercel-functions-now-support-graceful-shutdown) before termination. That is too short for the drain wait. | The bounded drain, `kit.close()`, then `pool.end()` sequence above. |
+| Who reads the routes         | Uptime monitors and dependency dashboards.                                                                                                                                                                            | Kubernetes probes and load balancers.                               |
+
+A long-lived `next start` process can schedule readiness. Next.js owns that HTTP server and its signal handling, though. The drain-then-close order above needs a server you close yourself, such as a custom server. Without one, use the on-demand kit below. It is correct on either host.
 
 <Tabs>
   <Tab title="Next.js">
-    Use this shape for serverless App Router deployments. Readiness stays on demand, so omit `schedule` and do not call `kit.start()`.
+    Use this shape for App Router deployments. Readiness stays on demand, so omit `schedule` and do not call `kit.start()`.
 
     ```ts app/healthz/kit.ts
     import { createHealthKit } from "healthzkit";
@@ -303,13 +344,11 @@ There is no process-wide drain. The platform discards the isolate, so route modu
     });
     ```
 
-    Keep `max` small. Each isolate can hold its own pool. Prefer your host's connection pooler for Postgres. Handle idle client errors. Node can exit when an idle `pg` client emits `error` and no listener is attached.
+    Keep `max` small. Each instance can hold its own pool. Prefer your host's connection pooler for Postgres. Handle idle client errors. Node can exit when an idle `pg` client emits `error` and no listener is attached.
 
     ```ts app/healthz/[route]/route.ts
     import { createFetchHandler } from "healthzkit";
     import { kit } from "../kit";
-
-    export const dynamic = "force-dynamic";
 
     const handle = createFetchHandler(kit);
 
@@ -322,7 +361,7 @@ There is no process-wide drain. The platform discards the isolate, so route modu
     export const OPTIONS = handle;
     ```
 
-    `export const runtime = "nodejs"` when you use `pg`. For a long-lived `next start` server, switch this kit to the scheduled long-lived configuration and shut it down from process bootstrap.
+    Exporting every method lets the kit answer methods other than `GET` and `HEAD` with 405 and `Allow: GET, HEAD`, and unknown `/healthz/*` paths with 404. Route Handlers are not cached by default. Do not add `dynamic = "force-static"`, `revalidate`, or `"use cache"` to this file. The `dynamic` export is also rejected when Cache Components is enabled, so this file leaves it out. Route Handlers use the Node.js runtime by default. Keep it, because `pg` does not run in the Edge runtime.
 
   </Tab>
 
