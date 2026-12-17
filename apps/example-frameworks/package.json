@@ -1,0 +1,27 @@
+{
+  "name": "@healthzkit/example-frameworks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "start:fastify": "node dist/fastify.mjs",
+    "start:express": "node dist/express.mjs",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@healthzkit/postgres": "workspace:*",
+    "express": "^5.3.0",
+    "fastify": "^5.12.10",
+    "healthzkit": "workspace:*",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "catalog:",
+    "@types/pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
