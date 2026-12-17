@@ -1,0 +1,75 @@
+---
+title: Contribute an adapter
+description: Propose and build a new @healthzkit adapter package. What makes a good candidate, the package checklist, the cancellation rule, and how to open the PR.
+---
+
+Official adapters live in this monorepo as `@healthzkit/<name>` packages. This page explains how to propose one, what the package must contain, and how to open the pull request. The same issue-first flow and pull request rules apply to fixes in existing adapters.
+
+## Before you start
+
+**Open an issue first.** Name the driver, the versions you want to support, and the read the check would run. A maintainer confirms the adapter fits before you write the package. This saves you building something that cannot meet the checklist below.
+
+Issues are mirrored between GitHub and Linear. Maintainers plan work in Linear, and each mirrored issue has a GitHub issue. Discussion happens on the [GitHub issue](https://github.com/alasti-company/healthzkit.dev/issues). Comment there, and link it from your pull request.
+
+You do not need a new package to check a dependency. [Dependencies without an official adapter](/guide/checks-and-adapters#dependencies-without-an-official-adapter) shows how to cover one with `@healthzkit/http` or a short custom adapter. An official package is worth it when many applications use the driver and the check needs driver-specific ownership or timeout handling.
+
+## What makes a good candidate
+
+A driver is a good candidate when all of these hold:
+
+- **A read proves availability.** One call reaches the dependency and fails when it is down, such as `SELECT 1`, a `PING`, cluster health, or a metadata request. Reading local client state is not enough when it can report healthy while the server is gone.
+- **The check never writes.** No test keys, no probe messages, no temporary tables. A readiness check runs every few seconds on every replica, so it must leave no trace in the dependency.
+- **The client can be supplied or owned cleanly.** The adapter accepts your application's client and never closes it. If it also builds its own client from connection options, it can dispose that client on `kit.close()`. Some adapters, such as BullMQ, accept only a supplied client. That is fine when the issue says so.
+- **The check can be tested against a real service.** A disposable container in the [integration suite](https://github.com/alasti-company/healthzkit.dev/blob/main/tools/integration/README.md) is the default. If the driver cannot run there, you need a checkable reason it stays mock-tested, as described in the checklist.
+
+## Where cancellation fits
+
+Each check receives `context.signal`, which aborts when the check deadline expires or when `kit.close()` starts. Read [Cancellation](/guide/cancellation) before you decide what your adapter does with it. The rule:
+
+- **Forward the signal only to a call that aborts one operation.** A per-request `signal` or `abortSignal` option qualifies.
+- **Never cancel unrelated work.** A connection-wide interrupt, a backend-pid cancel, or a client-level abort can stop your application's own queries on a shared client. If that is the only cancel the driver offers, do not call it. The adapter reports only, and the check still fails on time.
+- **Never close a supplied client to stop a check.** Supplied clients belong to the application. Close only what the adapter created.
+
+If the driver has no per-operation abort, the adapter is still welcome. Its timeouts row says "No" and names the driver settings that bound the work instead. The [SQL Server example](/guide/checks-and-adapters#sql-server) shows a cancel that stays inside one request.
+
+## Package checklist
+
+Copy the layout of a recent adapter with the same shape, such as `packages/cockroach` (one driver, supplied or owned pool) or `packages/sqs` (AWS SDK v3, request-level abort). A new adapter package needs:
+
+- [ ] **A package under `packages/<name>`.** `package.json` follows the existing adapters: `@healthzkit/<name>`, one `exports` subpath per driver, the driver as a peer dependency, `@healthzkit/shared` as a dependency, `engines.node` `>=22.12.0`, and `homepage` set to `https://healthzkit.dev/adapter/<name>`. Factory names follow the driver, such as `pgAdapter` or `sqsV3Adapter`. Include a `README.md`.
+- [ ] **Ownership tests for supplied and adapter-owned clients.** A supplied client stays open after `kit.close()`. An adapter-owned client is closed once, through `withDisposal` from `@healthzkit/shared`. A borrowed connection is released after both a successful and a failed check. Passing both a client and connection options is rejected. Cover the signal too: either it reaches the driver call, or the adapter checks it before and after a call that takes none.
+- [ ] **A real-service suite or a documented mock-only decision.** Add `tests/integration.test.ts`, skipped unless `HEALTHZKIT_INTEGRATION=1`, a disposable service in `tools/integration/compose.yml`, the package in `tools/integration/run.mjs`, and a row in the integration README's coverage table. If the driver cannot run there, add an entry to the integration README's mock-only list instead. Name the version you checked, what failed, and what would have to change before it joins the suite.
+- [ ] **A row in the [driver timeouts](/guide/checks-and-adapters#driver-timeouts) table.** "Yes" names the call that receives the signal. "No" names the limit: the call takes no signal, or its only cancel would stop unrelated work. Add the driver settings that bound the work, and add the adapter to its class in [Cancellation](/guide/cancellation#three-classes).
+- [ ] **A docs page.** Add `apps/docs/adapter/<name>.mdx` with install, options, a supplied-client example, and who closes what. Link [Scheduling](/guide/scheduling). Add the page to `apps/docs/docs.json`, the [official adapters](/guide/checks-and-adapters#official-adapters) list, and the root README's Packages table.
+- [ ] **A packed-consumer check.** Add a typed import and the invalid-option cases to `tools/package-smoke.mjs`, next to the existing adapters.
+- [ ] **A changeset.** Run `vpx changeset` and pick `minor` for a new package. Describe the adapter, how it treats supplied and owned clients, and whether it forwards the signal.
+
+## Verify the package
+
+Run these from the repository root and paste the results into the pull request:
+
+```bash
+vp install
+vp check
+vp test
+vp run -r build
+vp run test:packages
+vp run test:docs
+```
+
+Run the real-service suite for your package with the service URL from the [integration guide](https://github.com/alasti-company/healthzkit.dev/blob/main/tools/integration/README.md):
+
+```bash
+docker compose -f tools/integration/compose.yml up -d --wait --wait-timeout 180 <service>
+vp run --no-cache test:integration <name>
+docker compose -f tools/integration/compose.yml down -v --remove-orphans --timeout 10
+```
+
+Show that the ownership tests can fail. Break the behavior, such as closing the supplied client in `dispose`, and confirm a test goes red before you revert it. A test that was never observed failing does not prove much.
+
+## Open the pull request
+
+- **Title**: Conventional Commits, `type(scope): summary`. Use `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, or `chore`, and the package directory as the scope, for example `feat(postgres): cancel adapter-owned postgres.js checks`. Put no issue or pull request numbers in the title.
+- **Body**: link the issue (`Closes #123`), say what changed and why, and paste the commands you ran with their results. State what you did not run, such as the live-service suite or a driver version you could not install.
+
+Keep the pull request to the issue it closes. If you find an unrelated problem on the way, open a separate issue for it.

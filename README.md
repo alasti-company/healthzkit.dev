@@ -82,7 +82,7 @@ A check deadline bounds the health response, not the driver. When a check times 
 | [`@healthzkit/drizzle`](./packages/drizzle)                     | `@healthzkit/drizzle`           | Adapter for [Drizzle ORM](https://orm.drizzle.team/) — health-check an existing `db` instance via `execute` / `run` (peer: `drizzle-orm` only; drivers stay in your app)                                      |
 | [`@healthzkit/prisma`](./packages/prisma)                       | `@healthzkit/prisma`            | Adapter for [Prisma](https://www.prisma.io/) — health-check an existing `PrismaClient` via `$connect` and `$queryRawUnsafe` (peer: `@prisma/client`; drivers stay in your app)                                |
 
-See each package README for install instructions, API details, and examples. For SQL Server, OpenSearch, ClickHouse, and other dependencies without a package, see [Dependencies without an official adapter](https://healthzkit.dev/guide/checks-and-adapters#dependencies-without-an-official-adapter).
+See each package README for install instructions, API details, and examples. For SQL Server, OpenSearch, ClickHouse, and other dependencies without a package, see [Dependencies without an official adapter](https://healthzkit.dev/guide/checks-and-adapters#dependencies-without-an-official-adapter). To propose or build a new adapter package, see [Contribute an adapter](https://healthzkit.dev/guide/contribute-an-adapter).
 
 ## Production example
 
