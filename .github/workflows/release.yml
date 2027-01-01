@@ -44,6 +44,7 @@ jobs:
         run: rm -rf node_modules/.cache/changesets
 
       - name: Create Release PR or Publish
+        id: changesets
         uses: changesets/action@v2
         with:
           version-script: vp run --no-cache version-packages
@@ -53,3 +54,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Verify npm publication
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs['published-packages'] }}
+        run: node tools/verify-publication.mjs
