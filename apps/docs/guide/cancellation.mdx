@@ -1,6 +1,6 @@
 ---
 title: Cancellation
-description: What happens to driver work when a Healthzkit check times out. Which adapters abort their operation, which keep running, and how to bound the ones that keep running.
+description: What happens to driver work when a Healthzkit check times out. Which adapters abort their operation, which keep running, and how to bound them.
 ---
 
 A readiness check has a deadline. When the deadline passes, Healthzkit answers `fail`, readiness returns **503**, and your orchestrator can take the replica out of rotation. That answer does not stop the query the check started. Unless the adapter can abort it, the query keeps running against a dependency that is already slow.
