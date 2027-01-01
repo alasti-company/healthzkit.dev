@@ -1,6 +1,6 @@
 # @healthzkit/shared
 
-Internal shared utilities for the HealthzKit monorepo (adapter result helpers, `MetadataFn`, and `withDisposal`).
+Internal shared utilities for the Healthzkit monorepo (adapter result helpers, `MetadataFn`, and `withDisposal`).
 
 ## Development
 

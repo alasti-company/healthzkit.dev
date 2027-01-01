@@ -3,17 +3,16 @@ import { execFileSync } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkDocPages } from "./check-doc-pages.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const docs = join(root, "apps/docs");
+await checkDocPages(docs);
 const recipe = await readFile(join(docs, "guide/integrate-healthzkit.mdx"), "utf8");
 const examples = [...recipe.matchAll(/^```ts health\.ts\n([\s\S]*?)^```/gm)];
 assert.equal(examples.length, 1, "Expected one canonical health.ts example");
 
-// Check the recipe's local page links and all navigation pages without fetching a site.
-for (const [, path] of recipe.matchAll(/\]\(\/([^\s)#]+)(?:#[^)]*)?\)/g)) {
-  await access(join(docs, `${path}.mdx`));
-}
+// Check all navigation pages without fetching a site.
 const config = JSON.parse(await readFile(join(docs, "docs.json"), "utf8"));
 async function checkPages(groups) {
   for (const group of groups) {
@@ -124,9 +123,6 @@ for (const name of await readdir(join(root, "packages"))) {
 }
 
 const observability = await readFile(join(docs, "guide/observability.mdx"), "utf8");
-for (const [, path] of observability.matchAll(/\]\(\/([^\s)#]+)(?:#[^)]*)?\)/g)) {
-  await access(join(docs, `${path}.mdx`));
-}
 for (const [label, sourcePath] of [
   ["telemetry.ts", join(root, "apps/example-telemetry/src/telemetry.ts")],
   ["index.ts", join(root, "apps/example-telemetry/src/index.ts")],
