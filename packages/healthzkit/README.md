@@ -46,7 +46,7 @@ export default app;
 
 Point Kubernetes (or any orchestrator) at `GET /healthz/live`, `GET /healthz/ready`, and `GET /healthz/startup`. The handler also accepts HEAD and returns **405** for other methods. A failed readiness check returns **503** by default so the instance is taken out of rotation.
 
-`kit.start()` is for a long-lived process. `pgAdapter({ connectionString })` opens an adapter-owned pool with `max: 1` and no query deadline. Pass the application's existing pool, with finite connection and statement limits, when you already have one. On shutdown, call `kit.beginDrain()`, stop accepting requests, `await kit.close()`, then close that pool, inside a deadline shorter than the orchestrator grace period. Serverless hosts run checks on demand and skip `kit.start()`. Complete framework wiring is in the [framework guide](https://healthzkit.dev/guide/frameworks). The runnable long-lived app is [`apps/example-node`](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-node).
+`kit.start()` is for a long-lived process. `pgAdapter({ connectionString })` opens an adapter-owned pool with `max: 1` and no query deadline. Pass the application's existing pool, with finite connection and statement limits, when you already have one. On `SIGTERM` or `SIGINT`, call `kit.beginDrain()` to make readiness fail immediately while liveness stays available. Give the load balancer time to remove the instance, then stop accepting connections and wait for active HTTP handlers to finish. Call `await kit.close()` before ending the application-owned pool with `await pool.end()`. If `kit.close()` times out, exit with failure rather than waiting for the pool to release a hung check's borrowed client. Keep the entire shutdown inside a deadline shorter than the orchestrator grace period. Serverless hosts run checks on demand and skip `kit.start()`. Complete framework wiring is in the [framework guide](https://healthzkit.dev/guide/frameworks). The runnable long-lived app is [`apps/example-node`](https://github.com/alasti-company/healthzkit.dev/tree/main/apps/example-node).
 
 ## Fetch, Next.js, Bun, Workers
 
@@ -77,8 +77,6 @@ GET and HEAD are served on the live, ready, and startup routes. The handler forw
 import { createFetchHandler } from "healthzkit";
 import { kit } from "../kit";
 
-export const dynamic = "force-dynamic";
-
 const handle = createFetchHandler(kit);
 
 export const GET = handle;
@@ -90,30 +88,25 @@ export const DELETE = handle;
 export const OPTIONS = handle;
 ```
 
-Build `kit` with filtered output, a process check for liveness and startup, and a real readiness check. In a serverless Next.js deployment, omit `schedule` and do not call `kit.start()`. A long-lived `next start` process can use the scheduled kit and shut it down from process bootstrap.
+Build `kit` with filtered output, a process check for liveness and startup, and a real readiness check. Route Handlers are not cached by default. Leave out the `dynamic` export (it is rejected when Cache Components is enabled), and do not add `dynamic = "force-static"`, `revalidate`, or `"use cache"`.
+
+On serverless Next.js hosts, the platform can freeze or discard an instance between invocations. Run checks on demand: omit `schedule` and do not call `kit.start()`. There is no process-wide drain on these hosts, so do not call `kit.beginDrain()`, `kit.close()`, or `pool.end()` at the end of a request. A long-lived `next start` process can schedule readiness, but Next.js owns its HTTP server and signal handling. The drain-then-close order needs a server you close yourself, such as a custom server. Without one, use the on-demand kit. See the [Next.js and Vercel guide](https://healthzkit.dev/guide/frameworks#nextjs-and-vercel) for the tested kit setup and host-specific behavior.
 
 ## Express
 
-Mount the quick start kit. Copy every header, including `Cache-Control` and `Allow`.
+Install Express 5 and copy this middleware. Mount the quick start kit with `app.use(healthz(kit))`. Copy every header, including `Cache-Control` and `Allow`.
 
-```ts
-import express from "express";
+```ts healthz-mount.ts
+import type { NextFunction, Request, Response } from "express";
 import type { HealthKit } from "healthzkit";
 
-export function mountHealth(app: express.Express, kit: HealthKit) {
-  app.use("/healthz", async (req, res, next) => {
-    const out = await kit.handleRequest({
-      method: req.method,
-      path: `${req.baseUrl}${req.path}`,
-    });
-    if (!out) {
-      next();
-      return;
-    }
-    res.status(out.status).set(out.headers);
-    if (req.method === "HEAD") res.end();
-    else res.send(out.body);
-  });
+export function healthz(kit: HealthKit) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const out = await kit.handleRequest({ method: req.method, path: req.baseUrl + req.path });
+    if (!out) return next();
+    // end(), not send(): send() adds an ETag and can answer a conditional probe with 304.
+    res.status(out.status).set(out.headers).end(out.body);
+  };
 }
 ```
 
