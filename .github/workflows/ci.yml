@@ -134,6 +134,9 @@ jobs:
       - name: Packed consumer smoke
         run: vp run test:packages
 
+      - name: Release verification tests
+        run: node --test tools/verify-publication.node-test.mjs
+
       - name: Documentation recipe
         run: vp run test:docs
 
