@@ -29,8 +29,8 @@ catalog:
 catalogMode: prefer
 overrides:
   "fast-xml-parser@5.12.0": 5.12.1
-  "node-gyp>tar": 8.0.4
-  "sqlite3>tar": 8.0.4
+  "node-gyp>tar": 8.2.4
+  "sqlite3>tar": 8.2.4
   "vite@*": "catalog:"
   "ws@>=8.0.0 <8.23.4": 8.23.4
   # pg 8.0.0 (pg-legacy) pins semver 4.3.2. 5.7.3 keeps semver.gte for the native client.
