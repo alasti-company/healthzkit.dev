@@ -50,7 +50,7 @@
     "@healthzkit/shared": "workspace:*"
   },
   "devDependencies": {
-    "@elastic/elasticsearch": "^9.5.1",
+    "@elastic/elasticsearch": "^9.6.1",
     "@types/node": "catalog:",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",

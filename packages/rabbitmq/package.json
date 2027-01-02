@@ -52,10 +52,9 @@
     "@healthzkit/shared": "workspace:*"
   },
   "devDependencies": {
-    "@types/amqplib": "^0.10.8",
     "@types/node": "catalog:",
     "amqp-connection-manager": "^5.0.1",
-    "amqplib": "^2.2.1",
+    "amqplib": "2.4.5",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "typescript": "7.1.0-beta",

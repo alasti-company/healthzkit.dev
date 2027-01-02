@@ -16,17 +16,22 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@changesets/cli": ^3.0.3
-  "@types/node": ^24.19.2
+  "@changesets/cli": ^3.2.0
+  "@types/node": ^24.19.5
   bumpp: ^12.3.0
   node-gyp: ^12.4.0
   pg-legacy: npm:pg@8.0.0
   typescript: ^5.9.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vite-plus: 1.12.0
-  wrangler: ^4.157.0
+  wrangler: ~4.164.0
 
 catalogMode: prefer
+packageExtensions:
+  # Keep Vitest on one Vite peer context and retain the classic declaration compiler.
+  "@voidzero-dev/vite-plus-core@8.4.5000":
+    dependencies:
+      typescript: 5.9.3
 overrides:
   "fast-xml-parser@5.12.0": 5.12.1
   "node-gyp>tar": 8.2.4

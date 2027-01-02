@@ -56,9 +56,9 @@
     "@types/pg": "^8.23.1",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
-    "pg": "^8.23.0",
+    "pg": "^8.23.1",
     "pg-legacy": "catalog:",
-    "postgres": "^4.3.0",
+    "postgres": "^4.4.0",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },

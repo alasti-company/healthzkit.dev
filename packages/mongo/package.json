@@ -55,7 +55,7 @@
     "@types/node": "catalog:",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
-    "mongodb": "^7.8.0",
+    "mongodb": "^7.10.1",
     "mongoose": "^9.12.2",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"

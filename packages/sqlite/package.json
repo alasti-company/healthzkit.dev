@@ -56,7 +56,7 @@
     "@libsql/client": "^0.18.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "catalog:",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "sqlite3": "^6.0.1",
