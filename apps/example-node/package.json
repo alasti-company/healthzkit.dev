@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@healthzkit/postgres": "workspace:*",
-    "@hono/node-server": "^2.1.6",
+    "@hono/node-server": "^2.2.0",
     "healthzkit": "workspace:*",
     "hono": "^4.13.28",
-    "pg": "^8.23.0"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "catalog:",

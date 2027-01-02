@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@valkey/valkey-glide": "^2.5.3",
+    "@valkey/valkey-glide": "^2.7.0",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "iovalkey": "^0.4.0",

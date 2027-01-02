@@ -50,7 +50,7 @@
     "@healthzkit/shared": "workspace:*"
   },
   "devDependencies": {
-    "@aws-sdk/client-sqs": "^3.1161.0",
+    "@aws-sdk/client-sqs": "^3.1200.0",
     "@types/node": "catalog:",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",

@@ -54,7 +54,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "bumpp": "catalog:",
-    "drizzle-orm": "0.45.2",
+    "drizzle-orm": "0.45.4",
     "healthzkit": "workspace:*",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
