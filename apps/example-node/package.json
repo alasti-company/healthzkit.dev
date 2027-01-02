@@ -12,7 +12,7 @@
     "@healthzkit/postgres": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "healthzkit": "workspace:*",
-    "hono": "^4.13.16",
+    "hono": "^4.13.28",
     "pg": "^8.23.0"
   },
   "devDependencies": {
