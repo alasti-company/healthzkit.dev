@@ -32,7 +32,7 @@ overrides:
   "node-gyp>tar": 8.0.4
   "sqlite3>tar": 8.0.4
   "vite@*": "catalog:"
-  "ws@>=8.0.0 <8.23.0": 8.23.1
+  "ws@>=8.0.0 <8.23.4": 8.23.4
   # pg 8.0.0 (pg-legacy) pins semver 4.3.2. 5.7.3 keeps semver.gte for the native client.
   "pg@8.0.0>semver": 5.7.3
   # query-string 7 require()s decode-uri-component. 0.5.1 is ESM-only; the patch adds a CJS entry.
