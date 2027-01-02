@@ -56,7 +56,7 @@
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
     "mongodb": "^7.10.1",
-    "mongoose": "^9.12.2",
+    "mongoose": "^9.14.2",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
