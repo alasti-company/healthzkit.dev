@@ -1,10 +1,22 @@
 # @healthzkit/bullmq
 
-Check access to an application-owned [BullMQ](https://docs.bullmq.io/) 5 Queue with one `getJobCounts("waiting", "paused", "prioritized", "delayed")` call. The adapter never enqueues or consumes probe jobs, fetches job payloads, or closes your Queue.
+Check access to an application-owned [BullMQ](https://docs.bullmq.io/) 5 or 6 Queue with one `getJobCounts` call. The adapter never enqueues or consumes probe jobs, fetches job payloads, or closes your Queue.
 
 ```bash
 npm install healthzkit @healthzkit/bullmq bullmq@^5
 ```
+
+For BullMQ 6 with Redis, install ioredis explicitly and pass `bullmqVersion: 6` to `bullmqAdapter`. The example below uses the default, BullMQ 5.
+
+```bash
+npm install healthzkit @healthzkit/bullmq bullmq@^6.3.5 ioredis
+```
+
+```ts
+bullmqAdapter({ queue, bullmqVersion: 6, thresholds: { waiting: 1_000 } });
+```
+
+BullMQ 5 remains compatible but still depends on cron-parser 4. To use a BullMQ release that fixes [CVE-2026-137058](https://github.com/advisories/GHSA-r9w7-75q6-r884), use BullMQ 6.3.5 or later in the v6 line.
 
 ```ts
 import { Queue } from "bullmq";
@@ -64,13 +76,14 @@ export async function shutdown() {
 
 ## API and threshold semantics
 
-`bullmqAdapter({ queue, thresholds? })` is exported from both `@healthzkit/bullmq` and `@healthzkit/bullmq/bullmq`. Pass an existing Queue; the adapter creates no connections and supplies no disposal hook. BullMQ is an optional peer dependency; install BullMQ 5 (`>=5.0.0 <6`) when you use this adapter. BullMQ 6 and Bull are outside this package's supported range.
+`bullmqAdapter({ queue, thresholds?, bullmqVersion? })` is exported from both `@healthzkit/bullmq` and `@healthzkit/bullmq/bullmq`. Pass an existing Queue; the adapter creates no connections and supplies no disposal hook. BullMQ is an optional peer dependency with the range `>=5.0.0 <6 || >=6.3.5 <7`. Bull is not supported.
 
 `thresholds` accepts optional `waiting`, `paused`, `prioritized`, and `delayed` limits. Each limit must be a non-negative safe integer. Invalid limits and unknown states throw at factory creation. Configuration is copied when you create the adapter.
 
 - With no thresholds, a successful count query returns `ok` regardless of backlog size.
 - A count **strictly greater** than its configured limit returns `degraded`. Equality is `ok`; zero permits an empty state only. Any exceeded limit is sufficient.
-- Limits apply separately to each state, with no sum. `waiting` excludes paused jobs; configure `paused` separately. Prioritized and delayed jobs also have separate limits. Delayed jobs include intentionally scheduled future work, so set that limit only when it fits your application.
+- Limits apply separately to each state, with no sum. In BullMQ 5, `waiting` excludes paused jobs; configure `paused` separately. In BullMQ 6, `waiting` includes paused jobs and `paused` is always `0`. A `paused` threshold never triggers on BullMQ 6; use `waiting` to limit that backlog.
+- Prioritized and delayed jobs have separate limits in both versions. Delayed jobs include intentionally scheduled future work, so set that limit only when it fits your application.
 - Active, failed, completed, and waiting-for-children jobs are not evaluated. Counts do not measure job age, processing latency, or throughput.
 - Driver errors, a closed Queue, and malformed count responses return `fail`.
 

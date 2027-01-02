@@ -68,7 +68,7 @@ be reachable from the host running tests. Compose's external listener is fixed t
 | Postgres 17 Alpine                     | `pg` 8                                   | Repeated probes, SQL error, borrowed connection release, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
 | CockroachDB v26.2.14 (single-node)     | `pg` 8 via `@healthzkit/cockroach`       | Repeated probes, SQL error, borrowed connection release, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
 | Redis 7 Alpine                         | `ioredis` 5                              | Repeated probes, command error, supplied connection survives `kit.close()`, owned connection disconnects, refused connection stops reconnecting      |
-| Redis 7 Alpine                         | BullMQ 5                                 | Repeated empty-queue count reads, supplied Queue survives `kit.close()`, closed Queue, refused connection; no adapter-owned client and no probe jobs |
+| Redis 7 Alpine                         | BullMQ 6                                 | Empty and populated backlog counts, paused jobs count as waiting, supplied Queue survives `kit.close()`, closed Queue, and refused Redis connections |
 | RabbitMQ 4.1 Alpine                    | `amqplib` 2, `amqp-connection-manager` 5 | Channel release, supplied connection survives `kit.close()`, owned connection closes, refused handshake, owned manager reconnect stops               |
 | Apache Kafka 3.9.1 (single-node KRaft) | `kafkajs` 2                              | Repeated cluster probes, temporary admin release, invalid-topic broker error, supplied client survives `kit.close()`, refused connection             |
 | MySQL 8.4                              | `mysql2` 3 promise pool                  | Repeated probes, borrowed connection release, SQL error, supplied pool survives `kit.close()`, owned pool closes, refused connection                 |
@@ -238,4 +238,4 @@ CI captures Compose logs on failure and tears down with `if: always()`, includin
 after startup/test failures. For local diagnosis use
 `docker compose -f tools/integration/compose.yml logs --no-color` before teardown.
 
-The BullMQ suite uses `HEALTHZKIT_REDIS_URL` (host and port only; local disposable Redis without authentication or TLS). It creates no jobs or workers and skips queue metadata updates. It verifies queue access, not worker health or backlog processing. Backlog threshold boundaries are covered by unit tests.
+The BullMQ suite uses `HEALTHZKIT_REDIS_URL` (host and port only; local disposable Redis without authentication or TLS). It seeds jobs for the backlog test, but starts no workers and skips queue metadata updates. It verifies queue access, not worker health or backlog processing. Unit tests cover the BullMQ 5 count contract and backlog threshold boundaries.
