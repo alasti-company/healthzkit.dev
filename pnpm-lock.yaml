@@ -428,7 +428,7 @@ importers:
         version: 12.3.0
       drizzle-orm:
         specifier: 0.45.2
-        version: 0.45.2(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(typescript@7.1.0-beta))(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(@upstash/redis@1.41.0)(better-sqlite3@13.0.3)(mysql2@3.24.6(@types/node@24.19.2))(pg@8.23.0)(postgres@3.4.9)(sqlite3@6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f))
+        version: 0.45.2(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(typescript@7.1.0-beta))(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(@upstash/redis@1.41.0)(better-sqlite3@13.0.3)(mysql2@3.27.0(@types/node@24.19.2))(pg@8.23.0)(postgres@3.4.9)(sqlite3@6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f))
       healthzkit:
         specifier: workspace:*
         version: link:../healthzkit
@@ -663,8 +663,8 @@ importers:
         specifier: ^2.18.1
         version: 2.18.1
       mysql2:
-        specifier: ^3.24.6
-        version: 3.24.6(@types/node@24.19.2)
+        specifier: ^3.27.0
+        version: 3.27.0(@types/node@24.19.2)
       typescript:
         specifier: 7.1.0-beta
         version: 7.1.0-beta
@@ -3626,8 +3626,8 @@ packages:
   msgpackr@2.0.5:
     resolution: {integrity: sha512-cef05H/dSYpLpqp3sj/qyZh5vhUYCalnaLO7j1yOmpsR0y/XwLVtK7r5gn+U/F7CTEfMowcGhlUQJDLcLf7jcA==}
 
-  mysql2@3.24.6:
-    resolution: {integrity: sha512-enu73KhbAua2L3dIxjc6qg6ZJ7H3pt1BImZASWNWY5xSsmJ1ZuUPULTDGXgmJbI61vb+nJAG19IZclIq19UidQ==}
+  mysql2@3.27.0:
+    resolution: {integrity: sha512-KpQtTHxL5zxnAgkxeTGxqD7IJozLIXleWLXw814ic07jY/+1N6r2CFjdvzdwGmN8hmKRbkFzWSPigEhpubliLw==}
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': '>= 8'
@@ -3635,10 +3635,6 @@ packages:
   mysql@2.18.1:
     resolution: {integrity: sha512-Bca+gk2YWmqp2Uf6k5NFEurwY/0td0cpebAucFpY/3jhrwrVGuxU2uQFCHjU19SJfje0yQvi+rVWdq78hR5lig==}
     engines: {node: '>= 0.6'}
-
-  named-placeholders@1.1.6:
-    resolution: {integrity: sha512-Tz09sEL2EEuv5fFowm419c1+a/jSMiBjI9gHxVLrVdbUkkNUUfjsVYs9pVZu5oCon/kmRh9TfLEObFtkVxmY0w==}
-    engines: {node: '>=8.0.0'}
 
   nan@2.30.0:
     resolution: {integrity: sha512-P5mokDkSvCGBz6mZDD/2l+w9QoICRXdCyZ9ONGmTePr40oihJg3Kpn0YU3twKd6PJnwSlLBWNQeOT6yWEV2c4A==}
@@ -4121,8 +4117,8 @@ packages:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
     engines: {node: '>= 10.x'}
 
-  sql-escaper@1.5.2:
-    resolution: {integrity: sha512-6CKD38c31SENivxOADeMNLdukOnUxUcflKtzVWzace7Riv1v7cAEym5Cx9Q7gYZ3ezIJI7ZpqecQq8cqNeSSFg==}
+  sql-escaper@1.10.6:
+    resolution: {integrity: sha512-ayQ91lFQje78cQMzDTJnJiFIQ3qP/VCKOhvIobRibXZ1jKdkRdi9Wvwa+iecG3dXjvB3L3Fce9SVBSTiQppYLA==}
     engines: {bun: '>=1.0.0', deno: '>=2.0.0', node: '>=12.0.0'}
 
   sqlite3@6.0.1:
@@ -6303,7 +6299,7 @@ snapshots:
 
   dom-accessibility-api@0.5.16: {}
 
-  drizzle-orm@0.45.2(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(typescript@7.1.0-beta))(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(@upstash/redis@1.41.0)(better-sqlite3@13.0.3)(mysql2@3.24.6(@types/node@24.19.2))(pg@8.23.0)(postgres@3.4.9)(sqlite3@6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f)):
+  drizzle-orm@0.45.2(@libsql/client@0.18.0)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(typescript@7.1.0-beta))(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(@upstash/redis@1.41.0)(better-sqlite3@13.0.3)(mysql2@3.27.0(@types/node@24.19.2))(pg@8.23.0)(postgres@3.4.9)(sqlite3@6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f)):
     optionalDependencies:
       '@libsql/client': 0.18.0
       '@opentelemetry/api': 1.10.0
@@ -6312,7 +6308,7 @@ snapshots:
       '@types/pg': 8.23.1
       '@upstash/redis': 1.41.0
       better-sqlite3: 13.0.3
-      mysql2: 3.24.6(@types/node@24.19.2)
+      mysql2: 3.27.0(@types/node@24.19.2)
       pg: 8.23.0
       postgres: 3.4.9
       sqlite3: 6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f)
@@ -6949,7 +6945,7 @@ snapshots:
     optionalDependencies:
       msgpackr-extract: 3.0.7
 
-  mysql2@3.24.6(@types/node@24.19.2):
+  mysql2@3.27.0(@types/node@24.19.2):
     dependencies:
       '@types/node': 24.19.2
       aws-ssl-profiles: 1.1.2
@@ -6957,8 +6953,7 @@ snapshots:
       iconv-lite: 0.7.3
       long: 5.3.2
       lru.min: 1.1.5
-      named-placeholders: 1.1.6
-      sql-escaper: 1.5.2
+      sql-escaper: 1.10.6
 
   mysql@2.18.1:
     dependencies:
@@ -6966,10 +6961,6 @@ snapshots:
       readable-stream: 2.3.7
       safe-buffer: 5.1.2
       sqlstring: 2.3.1
-
-  named-placeholders@1.1.6:
-    dependencies:
-      lru.min: 1.1.5
 
   nan@2.30.0: {}
 
@@ -7576,7 +7567,7 @@ snapshots:
 
   split2@4.2.0: {}
 
-  sql-escaper@1.5.2: {}
+  sql-escaper@1.10.6: {}
 
   sqlite3@6.0.1(patch_hash=3bc5cab553278f99d820d93ab3e8492ad60c55b9a00f4ac7ff1f4f722633421f):
     dependencies:
