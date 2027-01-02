@@ -1,6 +1,6 @@
 import { createHealthKit } from "healthzkit";
-import { describe, expect, test, vi } from "vite-plus/test";
-import { bullmqAdapter, type BullmqBacklogState } from "../src/index.ts";
+import { describe, expect, expectTypeOf, test, vi } from "vite-plus/test";
+import { bullmqAdapter, type BullmqBacklogState, type BullmqQueue } from "../src/index.ts";
 
 function queue(counts = { waiting: 0, paused: 0, prioritized: 0, delayed: 0 }) {
   return {
@@ -13,6 +13,16 @@ function queue(counts = { waiting: 0, paused: 0, prioritized: 0, delayed: 0 }) {
 }
 
 describe("bullmqAdapter", () => {
+  test("accepts BullMQ 5 and 6 count signatures", () => {
+    type Counts = Promise<Record<string, number>>;
+    type Bullmq6Queue = {
+      getJobCounts(...states: ("waiting" | "prioritized" | "delayed")[]): Counts;
+    };
+    type Bullmq5Queue = { getJobCounts(...states: BullmqBacklogState[]): Counts };
+    expectTypeOf<Bullmq5Queue>().toExtend<BullmqQueue>();
+    expectTypeOf<Bullmq6Queue>().toExtend<BullmqQueue>();
+  });
+
   test("uses one fixed count query, accepts empty queues, and never creates jobs", async () => {
     const client = queue();
     const adapter = bullmqAdapter({ queue: client });
@@ -56,6 +66,38 @@ describe("bullmqAdapter", () => {
       status: "degraded",
       metadata: { exceeded: ["paused", "delayed"] },
     });
+  });
+
+  test("counts BullMQ 6 paused backlog under waiting and queries only supported states", async () => {
+    const client = {
+      getJobCounts: vi.fn(async () => ({ waiting: 0, prioritized: 0, delayed: 0 })),
+    };
+    const adapter = bullmqAdapter({
+      queue: client,
+      bullmqVersion: 6,
+      thresholds: { waiting: 0, paused: 0 },
+    });
+    expect(await adapter.check()).toMatchObject({
+      status: "ok",
+      metadata: { counts: { waiting: 0, paused: 0, prioritized: 0, delayed: 0 }, exceeded: [] },
+    });
+    expect(client.getJobCounts).toHaveBeenCalledExactlyOnceWith(
+      "waiting",
+      "prioritized",
+      "delayed",
+    );
+
+    client.getJobCounts.mockResolvedValueOnce({ waiting: 2, prioritized: 0, delayed: 0 });
+    expect(await adapter.check()).toMatchObject({
+      status: "degraded",
+      metadata: {
+        counts: { waiting: 2, paused: 0, prioritized: 0, delayed: 0 },
+        exceeded: ["waiting"],
+      },
+    });
+
+    client.getJobCounts.mockResolvedValueOnce({ waiting: NaN, prioritized: 0, delayed: 0 });
+    expect(await adapter.check()).toMatchObject({ status: "fail" });
   });
 
   test.each([-1, 0.1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(

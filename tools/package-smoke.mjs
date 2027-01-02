@@ -184,7 +184,7 @@ azureServiceBusAdapter({ client: administrationClient, queueName: 123 });
 import { Queue } from 'bullmq';
 import { bullmqAdapter } from '@healthzkit/bullmq/bullmq';
 const typedQueue = new Queue<{ email: string }, void, 'send'>('mail', { connection: {}, skipMetasUpdate: true });
-const bullmq: HealthAdapter = bullmqAdapter({ queue: typedQueue, thresholds: { waiting: 10, paused: 0 } });
+const bullmq: HealthAdapter = bullmqAdapter({ queue: typedQueue, bullmqVersion: 6, thresholds: { waiting: 10, paused: 0 } });
 void bullmq;
 // @ts-expect-error Backlog thresholds must be numbers.
 bullmqAdapter({ queue: typedQueue, thresholds: { waiting: '10' } });
@@ -367,7 +367,7 @@ bullmqAdapter({ queue, thresholds: { completed: 10 } });
   run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], bullmqLegacy);
   assert.ok(entrypoints.length > 0);
   console.log(
-    `Packed consumer smoke passed: ${directories.length} packages, ${entrypoints.length} entrypoints (runtime + strict TypeScript), plus minimum Redis 4 and BullMQ 5 peer declarations.`,
+    `Packed consumer smoke passed: ${directories.length} packages, ${entrypoints.length} entrypoints (runtime + strict TypeScript, including BullMQ 6), plus minimum Redis 4 and BullMQ 5 peer declarations.`,
   );
 } finally {
   await rm(temporary, { recursive: true, force: true });

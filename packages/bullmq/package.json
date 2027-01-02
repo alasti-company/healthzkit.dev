@@ -46,14 +46,15 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "bullmq": "^5.81.5",
+    "bullmq": "^6.9.13",
     "bumpp": "catalog:",
     "healthzkit": "workspace:*",
+    "ioredis": "^5.11.1",
     "typescript": "7.1.0-beta",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "bullmq": ">=5.0.0 <6"
+    "bullmq": ">=5.0.0 <6 || >=6.3.5 <7"
   },
   "peerDependenciesMeta": {
     "bullmq": {

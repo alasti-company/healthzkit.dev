@@ -37,7 +37,11 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
       const name = marker("hz-bullmq");
       const client = queue(url.hostname, Number(url.port || 6379), name);
       // The adapter never opens a connection of its own and has nothing to release.
-      const adapter = bullmqAdapter({ queue: client, thresholds: { waiting: 0, paused: 0 } });
+      const adapter = bullmqAdapter({
+        queue: client,
+        bullmqVersion: 6,
+        thresholds: { waiting: 0, paused: 0 },
+      });
       const kit = readinessKit(adapter);
       try {
         await client.waitUntilReady();
@@ -50,10 +54,8 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
           });
         }
         const listClients = async () => {
-          const redis = (await client.client) as unknown as {
-            call(...args: string[]): Promise<unknown>;
-          };
-          return String(await redis.call("CLIENT", "LIST"));
+          const redis = await client.getBackend().client;
+          return redis.clientList();
         };
         expect(await listClients()).toContain(`name=${name}`);
         await closeTwice(kit);
@@ -77,6 +79,7 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
         await client.add("delayed", {}, { delay: 3_600_000 });
         const adapter = bullmqAdapter({
           queue: client,
+          bullmqVersion: 6,
           thresholds: { waiting: 1, paused: 0, prioritized: 1, delayed: 1 },
         });
         expect(await adapter.check()).toMatchObject({
@@ -85,20 +88,28 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
         });
         for (const state of ["waiting", "prioritized", "delayed"] as const) {
           expect(
-            await bullmqAdapter({ queue: client, thresholds: { [state]: 0 } }).check(),
+            await bullmqAdapter({
+              queue: client,
+              bullmqVersion: 6,
+              thresholds: { [state]: 0 },
+            }).check(),
           ).toMatchObject({ status: "degraded", metadata: { exceeded: [state] } });
         }
         await client.pause();
         expect(await adapter.check()).toMatchObject({
-          status: "degraded",
+          status: "ok",
           metadata: {
-            counts: { waiting: 0, paused: 1, prioritized: 1, delayed: 1 },
-            exceeded: ["paused"],
+            counts: { waiting: 1, paused: 0, prioritized: 1, delayed: 1 },
+            exceeded: [],
           },
         });
         expect(
-          await bullmqAdapter({ queue: client, thresholds: { paused: 1 } }).check(),
-        ).toMatchObject({ status: "ok" });
+          await bullmqAdapter({
+            queue: client,
+            bullmqVersion: 6,
+            thresholds: { waiting: 0, paused: 0 },
+          }).check(),
+        ).toMatchObject({ status: "degraded", metadata: { exceeded: ["waiting"] } });
       } finally {
         try {
           await client.obliterate({ force: true });
@@ -111,7 +122,7 @@ describe.skipIf(process.env.HEALTHZKIT_INTEGRATION !== "1")(
     it("bounds refused connections and leaves the supplied Queue for the caller to close", async () => {
       const port = await refusedPort();
       const client = queue("127.0.0.1", port);
-      const adapter = bullmqAdapter({ queue: client });
+      const adapter = bullmqAdapter({ queue: client, bullmqVersion: 6 });
       const kit = readinessKit(adapter);
       try {
         for (let index = 0; index < 3; index++) {
